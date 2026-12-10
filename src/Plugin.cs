@@ -1,0 +1,95 @@
+using System;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+
+namespace PoE2PerfFix
+{
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    public sealed class Plugin : BaseUnityPlugin
+    {
+        public const string PluginGuid = "com.poe2.perffix";
+        public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
+        public const string PluginVersion = "1.0.0";
+
+        internal static ManualLogSource Log;
+
+        // Telemetry Config
+        internal static ConfigEntry<bool> EnableOverlay;
+        internal static ConfigEntry<bool> EnableCsvLogging;
+        internal static ConfigEntry<float> CsvIntervalSeconds;
+        internal static ConfigEntry<KeyCode> ToggleOverlayKey;
+        internal static ConfigEntry<KeyCode> ManualCleanupKey;
+
+        // Patch Config (every fix independently toggleable)
+        internal static ConfigEntry<bool> FixAbilityManagerLeak;
+        internal static ConfigEntry<bool> FixAttackManagerLeak;
+        internal static ConfigEntry<bool> FixConditionalToggleLeak;
+        internal static ConfigEntry<bool> DisableVisitedScenesInMemory;
+        internal static ConfigEntry<bool> ClearPrefabCachesOnSceneLoad;
+        internal static ConfigEntry<bool> ForceGcOnSceneTransition;
+        internal static ConfigEntry<bool> FixUIEventLeaks;
+
+        private Harmony _harmony;
+
+        private void Awake()
+        {
+            Log = Logger;
+
+            EnableOverlay = Config.Bind("Telemetry", "EnableOverlay", true,
+                "Show live on-screen performance & leak telemetry HUD on startup (toggle anytime with ToggleOverlayKey).");
+            EnableCsvLogging = Config.Bind("Telemetry", "EnableCsvLogging", true,
+                "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry.csv.");
+            CsvIntervalSeconds = Config.Bind("Telemetry", "CsvIntervalSeconds", 10.0f,
+                "Interval in seconds between periodic CSV telemetry snapshots.");
+            ToggleOverlayKey = Config.Bind("Telemetry", "ToggleOverlayKey", KeyCode.F9,
+                "Hotkey to toggle the telemetry HUD overlay.");
+            ManualCleanupKey = Config.Bind("Telemetry", "ManualCleanupKey", KeyCode.F10,
+                "Hotkey to manually purge dead WeakReferences, null toggles, prefab caches, UnloadUnusedAssets, and GC.Collect.");
+
+            FixAbilityManagerLeak = Config.Bind("Patches", "FixAbilityManagerLeak", true,
+                "Purges dead (!IsAlive) WeakReferences leaked by Game.AbilityManager.OnyxUpdate.");
+            FixAttackManagerLeak = Config.Bind("Patches", "FixAttackManagerLeak", true,
+                "Purges dead (!IsAlive) WeakReferences leaked by Game.AttackManager.OnyxUpdate.");
+            FixConditionalToggleLeak = Config.Bind("Patches", "FixConditionalToggleLeak", true,
+                "Fixes Game.ConditionalToggleManager.ResetBetweenSceneLoads skipping ActiveList and removes null toggles.");
+            DisableVisitedScenesInMemory = Config.Bind("Patches", "DisableVisitedScenesInMemory", true,
+                "Sets SceneLoadManager.s_sceneStreamingMode = Disabled so visited maps in a zone are unloaded instead of staying in RAM (slightly longer intra-zone load times, much lower RAM/GC bloat).");
+            ClearPrefabCachesOnSceneLoad = Config.Bind("Patches", "ClearPrefabCachesOnSceneLoad", true,
+                "Clears ResourceManager's unbounded strong prefab caches (VFX, projectiles, traps) on scene transitions so Resources.UnloadUnusedAssets can reclaim them.");
+            ForceGcOnSceneTransition = Config.Bind("Patches", "ForceGcOnSceneTransition", true,
+                "Runs GC.Collect() after level load finalization to reclaim dead scene objects instead of only doing so at Main Menu.");
+            FixUIEventLeaks = Config.Bind("Patches", "FixUIEventLeaks", true,
+                "Cleans destroyed delegate targets from static UI events and unsubscribes UIAbilityBar from TacticalModeManager.OnTurnStart on destroy.");
+
+            try
+            {
+                _harmony = new Harmony(PluginGuid);
+                PerfPatches.ApplyAll(_harmony);
+            }
+            catch (Exception ex)
+            {
+                Log.LogError("[PoE2PerfFix] Fatal error applying Harmony patches: " + ex);
+            }
+
+            try
+            {
+                GameObject host = new GameObject("PoE2PerfFix_TelemetryHost");
+                DontDestroyOnLoad(host);
+                host.hideFlags = HideFlags.HideAndDontSave;
+                host.AddComponent<TelemetryMonitor>();
+            }
+            catch (Exception ex)
+            {
+                Log.LogError("[PoE2PerfFix] Failed to initialize TelemetryMonitor: " + ex);
+            }
+
+            MonoGcNative.GcSnapshot gc = MonoGcNative.Capture();
+            Log.LogInfo(string.Format(
+                "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.1}ms), Heap={3:0.1}MB",
+                PluginVersion, gc.IsIncremental, gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0)));
+        }
+    }
+}
