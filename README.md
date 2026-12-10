@@ -32,3 +32,9 @@ After the first launch of the game, you can enable or disable each patch individ
 - `FixUIEventLeaks` (`true`): Cleans up orphaned delegates in static UI events and unsubscribes `UIAbilityBar` from `TacticalModeManager.OnTurnStart` in `OnyxDestroy`.
 
 > **A/B testing tip:** To first measure the game "as is" (with the bug occurring) and see what grows in the CSV graph as FPS drops from 120 → 47, set every item in `[Patches]` to `false`, play until FPS drops, then press `F10` or re-enable the patches.
+
+## License
+
+Copyright (C) 2026 Alexhcx.
+
+This project is licensed under the GNU General Public License, version 3 or any later version. See [LICENSE](LICENSE) for the full text.
