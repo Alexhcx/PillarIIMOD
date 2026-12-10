@@ -1,0 +1,14 @@
+# Ghidra project data
+_ghidra_proj/
+
+# Build and IDE files
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# OS and log files
+Thumbs.db
+.DS_Store
+*.log
