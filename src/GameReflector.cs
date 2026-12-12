@@ -207,6 +207,17 @@ namespace PoE2PerfFix
             return FieldConsumableItems != null ? FieldConsumableItems.GetValue(null) as List<WeakReference> : null;
         }
 
+        public static Dictionary<Guid, WeakReference> GetOnyxRegistry()
+        {
+            return FieldAllOnyxObjects != null
+                ? FieldAllOnyxObjects.GetValue(null) as Dictionary<Guid, WeakReference> : null;
+        }
+
+        public static bool IsLoading()
+        {
+            return PropIsLoading == null || (bool)PropIsLoading.GetValue(null, null);
+        }
+
         public static int GetCollectionCount(FieldInfo staticField)
         {
             if (staticField == null) return -1;

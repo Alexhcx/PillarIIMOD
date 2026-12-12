@@ -28,15 +28,32 @@ if errorlevel 1 (
 echo [2/3] Instalando PoE2PerfFix.dll em BepInEx\plugins...
 if not exist "%GAMEDIR%\BepInEx\plugins" mkdir "%GAMEDIR%\BepInEx\plugins"
 copy /Y "%ROOT%dist\PoE2PerfFix.dll" "%GAMEDIR%\BepInEx\plugins\PoE2PerfFix.dll" >nul
+if errorlevel 1 (
+  echo [ERRO] Falha ao copiar o plugin. Feche o jogo e tente novamente.
+  pause
+  exit /b 1
+)
 
 echo [3/3] Configurando GC incremental (gc-max-time-slice=3) em boot.config...
 if not exist "%BOOTBAK%" (
   copy /Y "%BOOTCFG%" "%BOOTBAK%" >nul
+  if errorlevel 1 (
+    echo [ERRO] Falha ao criar backup do boot.config.
+    pause
+    exit /b 1
+  )
   echo      Backup criado: boot.config.bak
 )
-findstr /I /C:"gc-max-time-slice=" "%BOOTCFG%" >nul
+findstr /B /I /C:"gc-max-time-slice=" "%BOOTCFG%" >nul
 if errorlevel 1 (
-  echo gc-max-time-slice=3>>"%BOOTCFG%"
+  >>"%BOOTCFG%" echo(
+  >>"%BOOTCFG%" echo gc-max-time-slice=3
+  findstr /B /I /C:"gc-max-time-slice=3" "%BOOTCFG%" >nul
+  if errorlevel 1 (
+    echo [ERRO] Falha ao configurar GC no boot.config.
+    pause
+    exit /b 1
+  )
   echo      Adicionado gc-max-time-slice=3 ao boot.config.
 ) else (
   echo      gc-max-time-slice ja configurado no boot.config.
@@ -50,6 +67,6 @@ echo      - Pressione F10 para executar limpeza manual + GC sob demanda.
 echo      - Configuracao gerada apos o 1o launch em:
 echo        %GAMEDIR%\BepInEx\config\com.poe2.perffix.cfg
 echo      - Log CSV gerado em:
-echo        %GAMEDIR%\BepInEx\PoE2PerfFix_telemetry.csv
+echo        %GAMEDIR%\BepInEx\PoE2PerfFix_telemetry_v2.csv
 pause
 endlocal

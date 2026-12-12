@@ -26,6 +26,7 @@ $outDll = Join-Path $outDir "PoE2PerfFix.dll"
 $srcFiles = @(
     (Join-Path $root "src\MonoGcNative.cs"),
     (Join-Path $root "src\GameReflector.cs"),
+    (Join-Path $root "src\WeakRegistry.cs"),
     (Join-Path $root "src\PerfPatches.cs"),
     (Join-Path $root "src\TelemetryMonitor.cs"),
     (Join-Path $root "src\Plugin.cs")

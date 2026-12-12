@@ -1,5 +1,6 @@
 # Ghidra project data
 _ghidra_proj/
+.zword/
 
 # Build and IDE files
 bin/

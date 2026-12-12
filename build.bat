@@ -19,6 +19,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   /r:"%UNITYREF%\UnityEngine.TextRenderingModule.dll" ^
   "%ROOT%src\MonoGcNative.cs" ^
   "%ROOT%src\GameReflector.cs" ^
+  "%ROOT%src\WeakRegistry.cs" ^
   "%ROOT%src\PerfPatches.cs" ^
   "%ROOT%src\TelemetryMonitor.cs" ^
   "%ROOT%src\Plugin.cs"

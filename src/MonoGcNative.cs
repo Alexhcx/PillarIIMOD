@@ -5,7 +5,7 @@ namespace PoE2PerfFix
 {
     /// <summary>
     /// Direct P/Invoke bridge into Pillars of Eternity II's MonoBleedingEdge runtime
-    /// (mono-2.0-bdwgc.dll) for exact Boehm GC heap, fragmentation, and incremental mode telemetry.
+    /// (mono-2.0-bdwgc.dll) for Boehm GC heap and incremental mode telemetry.
     /// </summary>
     internal static class MonoGcNative
     {

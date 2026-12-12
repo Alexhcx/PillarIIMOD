@@ -12,7 +12,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.1.0";
 
         internal static ManualLogSource Log;
 
@@ -26,6 +26,7 @@ namespace PoE2PerfFix
         // Patch Config (every fix independently toggleable)
         internal static ConfigEntry<bool> FixAbilityManagerLeak;
         internal static ConfigEntry<bool> FixAttackManagerLeak;
+        internal static ConfigEntry<bool> FixOnyxRegistryLeak;
         internal static ConfigEntry<bool> FixConditionalToggleLeak;
         internal static ConfigEntry<bool> DisableVisitedScenesInMemory;
         internal static ConfigEntry<bool> ClearPrefabCachesOnSceneLoad;
@@ -41,7 +42,7 @@ namespace PoE2PerfFix
             EnableOverlay = Config.Bind("Telemetry", "EnableOverlay", true,
                 "Show live on-screen performance & leak telemetry HUD on startup (toggle anytime with ToggleOverlayKey).");
             EnableCsvLogging = Config.Bind("Telemetry", "EnableCsvLogging", true,
-                "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry.csv.");
+                "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry_v2.csv.");
             CsvIntervalSeconds = Config.Bind("Telemetry", "CsvIntervalSeconds", 10.0f,
                 "Interval in seconds between periodic CSV telemetry snapshots.");
             ToggleOverlayKey = Config.Bind("Telemetry", "ToggleOverlayKey", KeyCode.F9,
@@ -53,8 +54,10 @@ namespace PoE2PerfFix
                 "Purges dead (!IsAlive) WeakReferences leaked by Game.AbilityManager.OnyxUpdate.");
             FixAttackManagerLeak = Config.Bind("Patches", "FixAttackManagerLeak", true,
                 "Purges dead (!IsAlive) WeakReferences leaked by Game.AttackManager.OnyxUpdate.");
+            FixOnyxRegistryLeak = Config.Bind("Patches", "FixOnyxRegistryLeak", true,
+                "Remove dead weak references from OnyxObject.s_allObjects after map loads and periodically after GC outside combat.");
             FixConditionalToggleLeak = Config.Bind("Patches", "FixConditionalToggleLeak", true,
-                "Fixes Game.ConditionalToggleManager.ResetBetweenSceneLoads skipping ActiveList and removes null toggles.");
+                "Remove destroyed toggles from all three ConditionalToggleManager lists, preserving live inactive objects.");
             DisableVisitedScenesInMemory = Config.Bind("Patches", "DisableVisitedScenesInMemory", true,
                 "Sets SceneLoadManager.s_sceneStreamingMode = Disabled so visited maps in a zone are unloaded instead of staying in RAM (slightly longer intra-zone load times, much lower RAM/GC bloat).");
             ClearPrefabCachesOnSceneLoad = Config.Bind("Patches", "ClearPrefabCachesOnSceneLoad", true,
@@ -88,8 +91,9 @@ namespace PoE2PerfFix
 
             MonoGcNative.GcSnapshot gc = MonoGcNative.Capture();
             Log.LogInfo(string.Format(
-                "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.1}ms), Heap={3:0.1}MB",
-                PluginVersion, gc.IsIncremental, gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0)));
+                "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.0}ms), Heap={3:0.0}MB",
+                PluginVersion, gc.NativeAvailable ? gc.IsIncremental.ToString() : "unknown",
+                gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0)));
         }
     }
 }
