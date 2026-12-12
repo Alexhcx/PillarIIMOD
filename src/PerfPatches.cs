@@ -80,7 +80,7 @@ namespace PoE2PerfFix
             );
         }
 
-        private static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix, HarmonyMethod postfix)
+        internal static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix, HarmonyMethod postfix)
         {
             try
             {

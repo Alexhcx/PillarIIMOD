@@ -12,7 +12,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.2.0";
+        public const string PluginVersion = "1.3.0";
 
         internal static ManualLogSource Log;
 
@@ -34,6 +34,8 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> ClearPrefabCachesOnSceneLoad;
         internal static ConfigEntry<bool> ForceGcOnSceneTransition;
         internal static ConfigEntry<bool> FixUIEventLeaks;
+        internal static ConfigEntry<bool> FixInventoryFlicker;
+        internal static ConfigEntry<bool> FixShipDuelBearing;
 
         private Harmony _harmony;
 
@@ -72,11 +74,16 @@ namespace PoE2PerfFix
                 "Runs GC.Collect() after level load finalization to reclaim dead scene objects instead of only doing so at Main Menu.");
             FixUIEventLeaks = Config.Bind("Patches", "FixUIEventLeaks", true,
                 "Cleans destroyed delegate targets from static UI events and unsubscribes UIAbilityBar from TacticalModeManager.OnTurnStart on destroy.");
+            FixInventoryFlicker = Config.Bind("Patches", "FixInventoryFlicker", true,
+                "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
+            FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
+                "Animate the naval combat bearing dial from live duel bearings using unscaled time. Restart to apply.");
 
             try
             {
                 _harmony = new Harmony(PluginGuid);
                 PerfPatches.ApplyAll(_harmony);
+                VisualFixes.Apply(_harmony);
             }
             catch (Exception ex)
             {

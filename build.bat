@@ -12,6 +12,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   /out:"%ROOT%dist\PoE2PerfFix.dll" ^
   /r:"%BEPCORE%\BepInEx.dll" ^
   /r:"%BEPCORE%\0Harmony.dll" ^
+  /r:"%UNITYREF%\Assembly-CSharp.dll" ^
   /r:"%UNITYREF%\UnityEngine.dll" ^
   /r:"%UNITYREF%\UnityEngine.CoreModule.dll" ^
   /r:"%UNITYREF%\UnityEngine.IMGUIModule.dll" ^
@@ -22,6 +23,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   "%ROOT%src\WeakRegistry.cs" ^
   "%ROOT%src\PerfPatches.cs" ^
   "%ROOT%src\SelectionCircleToggle.cs" ^
+  "%ROOT%src\VisualFixes.cs" ^
   "%ROOT%src\TelemetryMonitor.cs" ^
   "%ROOT%src\Plugin.cs"
 
