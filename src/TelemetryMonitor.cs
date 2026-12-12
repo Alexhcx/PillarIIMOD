@@ -211,8 +211,9 @@ namespace PoE2PerfFix
                 Plugin.DisableVisitedScenesInMemory.Value ? "ON" : "OFF",
                 Plugin.ClearPrefabCachesOnSceneLoad.Value ? "ON" : "OFF",
                 Plugin.ForceGcOnSceneTransition.Value ? "ON" : "OFF");
-            sb.AppendFormat("[{0}] Toggle HUD | [{1}] Manual Purge + GC",
-                Plugin.ToggleOverlayKey.Value, Plugin.ManualCleanupKey.Value);
+            sb.AppendFormat("[{0}] HUD | [{1}] Manual Purge + GC | [{2}] Rings: {3}",
+                Plugin.ToggleOverlayKey.Value, Plugin.ManualCleanupKey.Value, Plugin.ToggleSelectionCirclesKey.Value,
+                Plugin.HideSelectionCircles.Value ? "Hidden" : "Default");
 
             _hudText = sb.ToString();
         }

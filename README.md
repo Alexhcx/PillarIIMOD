@@ -9,10 +9,11 @@ A **BepInEx 5 / Harmony** mod created to diagnose and fix progressive FPS degrad
 
 ## In-Game Hotkeys
 - **`F9`**: Show or hide the real-time telemetry HUD.
+- **`F11`**: Hide or restore the ground rings of selected party members, even with the HUD off. The game still controls targeting, engagement and flanking indicators. The preference persists between sessions. To change the hotkey, edit `ToggleSelectionCirclesKey` in `[Immersion]` in `BepInEx\config\com.poe2.perffix.cfg`. `HideSelectionCircles` defaults to `false`.
 - **`F10`**: Request a cleanup. The mod waits for `Resources.UnloadUnusedAssets()` to finish, runs one managed collection and prunes dead references. Requests during loading or another cleanup are ignored. Manual cleanup always prunes abilities, attacks and destroyed toggles; the Onyx, UI and prefab settings still apply.
 
 ## What the HUD and CSV Monitor
-Version 1.1 writes `BepInEx\PoE2PerfFix_telemetry_v2.csv` every 10 seconds, after map transitions, and before/after manual cleanup. Keep the old CSV separate: version 1.0 incorrectly formatted milliseconds and memory values.
+Since version 1.1 the mod writes `BepInEx\PoE2PerfFix_telemetry_v2.csv` every 10 seconds, after map transitions, and before/after manual cleanup. Keep the old CSV separate: version 1.0 incorrectly formatted milliseconds and memory values.
 - **Average FPS, frame time (ms), and maximum frame-time spike**: the HUD uses a half-second window. CSV rows cover all frames since the previous row (`WindowSec`), including stalls.
 - **Boehm GC state via `mono-2.0-bdwgc.dll`**: incremental mode (`GcIncremental`: 1 on, 0 off, -1 unavailable), time slice, used/total heap (MB), and collection count. `UnityAllocatedMB` and `UnityReservedMB` track Unity's allocator separately. Do not sum these with the Mono heap.
 - **`AbilityManager.m_abilities` and `AttackManager.m_attacks`**: total vs. dead `WeakReference`s (`!IsAlive`), and the total purged by the mod

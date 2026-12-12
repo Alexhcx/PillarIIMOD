@@ -64,6 +64,7 @@ echo [OK] Instalacao concluida!
 echo      - Abra o jogo normalmente pela Steam.
 echo      - Pressione F9 para mostrar/ocultar o HUD de telemetria.
 echo      - Pressione F10 para executar limpeza manual + GC sob demanda.
+echo      - Pressione F11 para ocultar/mostrar os circulos do grupo selecionado.
 echo      - Configuracao gerada apos o 1o launch em:
 echo        %GAMEDIR%\BepInEx\config\com.poe2.perffix.cfg
 echo      - Log CSV gerado em:

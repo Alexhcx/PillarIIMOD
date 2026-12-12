@@ -12,7 +12,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.2.0";
 
         internal static ManualLogSource Log;
 
@@ -22,6 +22,8 @@ namespace PoE2PerfFix
         internal static ConfigEntry<float> CsvIntervalSeconds;
         internal static ConfigEntry<KeyCode> ToggleOverlayKey;
         internal static ConfigEntry<KeyCode> ManualCleanupKey;
+        internal static ConfigEntry<KeyCode> ToggleSelectionCirclesKey;
+        internal static ConfigEntry<bool> HideSelectionCircles;
 
         // Patch Config (every fix independently toggleable)
         internal static ConfigEntry<bool> FixAbilityManagerLeak;
@@ -49,6 +51,10 @@ namespace PoE2PerfFix
                 "Hotkey to toggle the telemetry HUD overlay.");
             ManualCleanupKey = Config.Bind("Telemetry", "ManualCleanupKey", KeyCode.F10,
                 "Hotkey to manually purge dead WeakReferences, null toggles, prefab caches, UnloadUnusedAssets, and GC.Collect.");
+            ToggleSelectionCirclesKey = Config.Bind("Immersion", "ToggleSelectionCirclesKey", KeyCode.F11,
+                "Toggle the ground rings of selected party members, independently of the telemetry HUD.");
+            HideSelectionCircles = Config.Bind("Immersion", "HideSelectionCircles", false,
+                "Hide selected party members' ground rings. The hotkey saves this preference.");
 
             FixAbilityManagerLeak = Config.Bind("Patches", "FixAbilityManagerLeak", true,
                 "Purges dead (!IsAlive) WeakReferences leaked by Game.AbilityManager.OnyxUpdate.");
@@ -83,6 +89,7 @@ namespace PoE2PerfFix
                 DontDestroyOnLoad(host);
                 host.hideFlags = HideFlags.HideAndDontSave;
                 host.AddComponent<TelemetryMonitor>();
+                host.AddComponent<SelectionCircleToggle>();
             }
             catch (Exception ex)
             {

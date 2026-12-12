@@ -21,6 +21,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   "%ROOT%src\GameReflector.cs" ^
   "%ROOT%src\WeakRegistry.cs" ^
   "%ROOT%src\PerfPatches.cs" ^
+  "%ROOT%src\SelectionCircleToggle.cs" ^
   "%ROOT%src\TelemetryMonitor.cs" ^
   "%ROOT%src\Plugin.cs"
 

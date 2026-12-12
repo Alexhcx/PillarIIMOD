@@ -28,6 +28,7 @@ $srcFiles = @(
     (Join-Path $root "src\GameReflector.cs"),
     (Join-Path $root "src\WeakRegistry.cs"),
     (Join-Path $root "src\PerfPatches.cs"),
+    (Join-Path $root "src\SelectionCircleToggle.cs"),
     (Join-Path $root "src\TelemetryMonitor.cs"),
     (Join-Path $root "src\Plugin.cs")
 )
