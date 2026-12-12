@@ -178,9 +178,7 @@ namespace PoE2PerfFix
         private Quaternion _neutral, _orbitFrom, _orbitTo, _enemyFrom, _enemyTo;
         private Bearing _playerBearing, _enemyBearing;
         private float _orbitTime, _enemyTime, _tilt;
-        private const float AnimationSpeed = 0.75f;
-        private const float Duration = 0.45f;
-        private const float SailDuration = 0.8f;
+        private const float AnimationDuration = 1f;
         private static int _duel;
         private int _boundDuel;
         private static float _playerSail = 1f, _enemySail = 1f;
@@ -305,12 +303,11 @@ namespace PoE2PerfFix
                 _enemyTime = 0f;
             }
             if (_orbitTime >= 1f && _enemyTime >= 1f && _playerSail >= 1f && _enemySail >= 1f) return;
-            float delta = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * AnimationSpeed;
-            if (delta <= 0f) return;
+            float step = Time.unscaledDeltaTime / AnimationDuration;
+            if (step <= 0f) return;
             if (_orbitTime == 0f || _enemyTime == 0f || _playerSail == 0f || _enemySail == 0f)
                 Plugin.Log.LogInfo("[PoE2PerfFix] Naval dial: animating " + player + "/" + enemy +
                     ", sailing=" + (_playerSail < 1f) + "/" + (_enemySail < 1f));
-            float step = delta / Duration;
             if (_orbitTime < 1f)
             {
                 _orbitTime = Mathf.Min(1f, _orbitTime + step);
@@ -323,15 +320,15 @@ namespace PoE2PerfFix
                 _enemyTime = Mathf.Min(1f, _enemyTime + step);
                 _enemy.localRotation = Quaternion.Slerp(_enemyFrom, _enemyTo, _enemyTime);
             }
-            if (_playerSail < 1f) MoveIcon(_player, _playerHome, ref _playerSail, delta, 18f);
-            if (_enemySail < 1f) MoveIcon(_enemy, _enemyHome, ref _enemySail, delta, 10f);
+            if (_playerSail < 1f) MoveIcon(_player, _playerHome, ref _playerSail, step, 18f);
+            if (_enemySail < 1f) MoveIcon(_enemy, _enemyHome, ref _enemySail, step, 10f);
             MarkChanged();
         }
 
-        private static void MoveIcon(Transform icon, Vector3 home, ref float progress, float delta, float units)
+        private static void MoveIcon(Transform icon, Vector3 home, ref float progress, float step, float units)
         {
             // Both icons have unit-scale parents inside the scaled dial.
-            progress = Mathf.Min(1f, progress + delta / SailDuration);
+            progress = Mathf.Min(1f, progress + step);
             icon.localPosition = progress >= 1f ? home :
                 home + (icon.localRotation * Vector3.up) * (units * Mathf.Sin(Mathf.PI * progress));
         }
