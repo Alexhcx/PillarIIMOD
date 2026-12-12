@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game;
 using Game.UI;
+using GripDigital.Poe2.UI;
 using HarmonyLib;
 using UnityEngine;
 using Bearing = Game.GameData.ShipCombatRelativeBearing;
@@ -21,9 +22,13 @@ namespace PoE2PerfFix
             if (Plugin.FixShipDuelBearing.Value)
             {
                 Type widget = typeof(UIShipDuelBearingWidget);
+                PerfPatches.TryPatch(harmony, widget, "OnyxAwake",
+                    new HarmonyMethod(typeof(VisualFixes), "CheckBearingControls"), null);
                 Postfix(harmony, widget, "OnyxEnable", "OnBearingEnabled");
                 PerfPatches.TryPatch(harmony, widget, "OnyxUpdate",
                     new HarmonyMethod(typeof(VisualFixes), "UseOriginalBearingUpdate"), null);
+                Postfix(harmony, typeof(ShipDuelManager), "ReportActionTaken", "OnDuelAction");
+                Postfix(harmony, typeof(ShipDuelManager), "ResetCombat", "OnDuelReset");
             }
         }
 
@@ -81,6 +86,46 @@ namespace PoE2PerfFix
             preview.Track(Paperdoll.ActivePaperdollCharacter);
         }
 
+        private static bool CheckBearingControls(UIShipDuelBearingWidget __instance)
+        {
+            // In 5.1 the base OnyxAwake is empty. The PC scene lacks ShowStatus/Button,
+            // so the unchecked GetComponent at IL_0037 prevents Awake from completing.
+            Transform root = __instance.transform;
+            Transform background = root.Find("PlayerShip/Background");
+            Transform button = root.Find("ShowStatus/Button");
+            UIFilledSprite icon = button != null ? button.GetComponent<UIFilledSprite>() : null;
+            if (background != null && icon != null) return true;
+
+            const GamepadActions action = GamepadActions.ShipDuelShowStatus;
+            if (background != null)
+            {
+                GamepadActionButton control = background.GetComponent<GamepadActionButton>();
+                if (control == null) control = background.gameObject.AddComponent<GamepadActionButton>();
+                control.ActionType = action;
+            }
+            if (icon != null) icon.spriteName = GamepadControlMapping.GetSpriteName(action);
+            Plugin.Log.LogInfo("[PoE2PerfFix] Naval dial: optional controls, background=" +
+                (background != null) + ", status icon=" + (icon != null));
+            return false;
+        }
+
+        private static void OnDuelReset()
+        {
+            ShipBearingMotion.ResetDuel();
+        }
+
+        private static void OnDuelAction(ShipDuelManager __instance, ShipDuelParticipant participant,
+            ShipDuelActionResult result)
+        {
+            ShipDuelState state = __instance.CurrentState;
+            if (state == null || state.IsSimulating || state.Player == null || state.Opponent == null) return;
+            ShipBearingMotion.RecordMovement(participant, result.MovementDistance);
+            Plugin.Log.LogInfo(string.Format(
+                "[PoE2PerfFix] Naval dial: {0} {1}, moved={2}m, range={3}m, bearings={4}/{5}",
+                participant, result.ActionType, result.MovementDistance, state.Distance,
+                state.Player.BearingToOther, state.Opponent.BearingToOther));
+        }
+
         private static void OnBearingEnabled(UIShipDuelBearingWidget __instance,
             Transform ___m_opponentShipParent, Transform ___m_playerShipShipWidget,
             Transform ___m_opponentShipShipWidget)
@@ -134,25 +179,86 @@ namespace PoE2PerfFix
         private Bearing _playerBearing, _enemyBearing;
         private float _orbitTime, _enemyTime, _tilt;
         private const float Duration = 0.45f;
+        private const float SailDuration = 0.8f;
+        private static int _duel;
+        private int _boundDuel;
+        private static float _playerSail = 1f, _enemySail = 1f;
+        private Vector3 _playerHome, _enemyHome;
+
+        // A broadside sail can leave both bearings AND the range unchanged.
+        // Only advance the action while the dial is visible: the interaction
+        // window can reload between ReportActionTaken and the next rendered frame.
+        public static void RecordMovement(ShipDuelParticipant participant, float meters)
+        {
+            if (meters <= 0f) return;
+            if (participant == ShipDuelParticipant.Player) _playerSail = 0f;
+            if (participant == ShipDuelParticipant.Opponent) _enemySail = 0f;
+        }
+
+        public static void ResetDuel()
+        {
+            // The game reuses the same ShipDuelState for successive encounters.
+            _duel++;
+            _playerSail = _enemySail = 1f;
+        }
 
         public void Bind(UIShipDuelBearingWidget widget, Transform orbit, Transform player, Transform enemy)
         {
             enabled = false;
-            if (orbit == null || player == null || enemy == null) return;
+            if (orbit == null || player == null || enemy == null)
+            {
+                Plugin.Log.LogWarning("[PoE2PerfFix] Naval dial: missing ship transforms; using game update.");
+                return;
+            }
             ShipDuelState state = GetState();
-            if (state == null) return;
+            if (state == null)
+            {
+                Plugin.Log.LogWarning("[PoE2PerfFix] Naval dial: no duel state; using game update.");
+                return;
+            }
+            bool resume = _widget == widget && _boundDuel == _duel;
             _widget = widget;
             _orbit = orbit;
             _player = player;
             _enemy = enemy;
             _graphics = widget.GetComponentsInChildren<UIWidget>(true);
-            // OnyxEnable has already placed the icons at the initial bearings.
+            _playerHome = player.localPosition;
+            _enemyHome = enemy.localPosition;
             _neutral = player.localRotation;
-            _playerBearing = state.Player.BearingToOther;
-            _enemyBearing = state.Opponent.BearingToOther;
-            _orbitTime = _enemyTime = 1f;
+            // The scene starts with TweenRotation enabled. SetPlayerRotation
+            // resets its time but leaves it writing to the same transforms.
+            StopRotation(orbit);
+            StopRotation(player);
+            StopRotation(enemy);
+            if (!resume) SetInitialBearings(state);
+            else
+            {
+                // OnyxEnable snaps to the new bearings on every reload. Resume
+                // the last visible frame so Update can animate a turn made while hidden.
+                _orbit.localRotation = Quaternion.Slerp(_orbitFrom, _orbitTo, _orbitTime);
+                _enemy.localRotation = Quaternion.Slerp(_enemyFrom, _enemyTo, _enemyTime);
+            }
             MarkChanged();
             enabled = true;
+            Plugin.Log.LogInfo("[PoE2PerfFix] Naval dial: bound " + _graphics.Length + " UI widgets.");
+        }
+
+        private void SetInitialBearings(ShipDuelState state)
+        {
+            _boundDuel = _duel;
+            _playerBearing = state.Player.BearingToOther;
+            _enemyBearing = state.Opponent.BearingToOther;
+            _orbitFrom = _orbitTo = Quaternion.Euler(0f, 0f, BearingAngle(_playerBearing, false));
+            _enemyFrom = _enemyTo = Quaternion.Euler(0f, 0f, BearingAngle(_enemyBearing, true));
+            _orbit.localRotation = _orbitTo;
+            _enemy.localRotation = _enemyTo;
+            _orbitTime = _enemyTime = 1f;
+        }
+
+        private static void StopRotation(Transform target)
+        {
+            TweenRotation tween = target.GetComponent<TweenRotation>();
+            if (tween != null) tween.enabled = false;
         }
 
         private static ShipDuelState GetState()
@@ -171,6 +277,12 @@ namespace PoE2PerfFix
             }
             ShipDuelState state = GetState();
             if (state == null) return;
+            if (_boundDuel != _duel)
+            {
+                RestoreIcons();
+                SetInitialBearings(state);
+                MarkChanged();
+            }
 
             // The large ship stays upright. Its turn moves the small ship around
             // the dial. An opponent turn rotates just the small ship in place.
@@ -191,8 +303,13 @@ namespace PoE2PerfFix
                 _enemyTo = Quaternion.Euler(0f, 0f, BearingAngle(enemy, true));
                 _enemyTime = 0f;
             }
-            if (_orbitTime >= 1f && _enemyTime >= 1f) return;
-            float step = Time.unscaledDeltaTime / Duration;
+            if (_orbitTime >= 1f && _enemyTime >= 1f && _playerSail >= 1f && _enemySail >= 1f) return;
+            float delta = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            if (delta <= 0f) return;
+            if (_orbitTime == 0f || _enemyTime == 0f || _playerSail == 0f || _enemySail == 0f)
+                Plugin.Log.LogInfo("[PoE2PerfFix] Naval dial: animating " + player + "/" + enemy +
+                    ", sailing=" + (_playerSail < 1f) + "/" + (_enemySail < 1f));
+            float step = delta / Duration;
             if (_orbitTime < 1f)
             {
                 _orbitTime = Mathf.Min(1f, _orbitTime + step);
@@ -205,7 +322,17 @@ namespace PoE2PerfFix
                 _enemyTime = Mathf.Min(1f, _enemyTime + step);
                 _enemy.localRotation = Quaternion.Slerp(_enemyFrom, _enemyTo, _enemyTime);
             }
+            if (_playerSail < 1f) MoveIcon(_player, _playerHome, ref _playerSail, delta, 18f);
+            if (_enemySail < 1f) MoveIcon(_enemy, _enemyHome, ref _enemySail, delta, 10f);
             MarkChanged();
+        }
+
+        private static void MoveIcon(Transform icon, Vector3 home, ref float progress, float delta, float units)
+        {
+            // Both icons have unit-scale parents inside the scaled dial.
+            progress = Mathf.Min(1f, progress + delta / SailDuration);
+            icon.localPosition = progress >= 1f ? home :
+                home + (icon.localRotation * Vector3.up) * (units * Mathf.Sin(Mathf.PI * progress));
         }
 
         // UIShipDuelBearingWidget.BearingToRotation uses reversed fore/aft
@@ -229,9 +356,16 @@ namespace PoE2PerfFix
                 if (graphic != null) graphic.MarkAsChanged();
         }
 
-        private void OnDisable()
+        private void OnDisable() { RestoreIcons(); }
+
+        private void RestoreIcons()
         {
-            if (_player != null) _player.localRotation = _neutral;
+            if (_player != null)
+            {
+                _player.localRotation = _neutral;
+                _player.localPosition = _playerHome;
+            }
+            if (_enemy != null) _enemy.localPosition = _enemyHome;
         }
     }
 }

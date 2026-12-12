@@ -12,7 +12,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.3.0";
+        public const string PluginVersion = "1.3.1";
 
         internal static ManualLogSource Log;
 
@@ -77,7 +77,7 @@ namespace PoE2PerfFix
             FixInventoryFlicker = Config.Bind("Patches", "FixInventoryFlicker", true,
                 "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
             FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
-                "Animate the naval combat bearing dial from live duel bearings using unscaled time. Restart to apply.");
+                "Fix naval dial initialization and animate turns and sailing using live duel results. Restart to apply.");
 
             try
             {

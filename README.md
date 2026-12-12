@@ -33,14 +33,14 @@ After the first launch of the game, you can enable or disable each patch individ
 - `ForceGcOnSceneTransition` (`true`): Runs `GC.Collect()` after map transitions complete.
 - `FixUIEventLeaks` (`true`): Cleans up orphaned delegates in static UI events and unsubscribes `UIAbilityBar` from `TacticalModeManager.OnTurnStart` in `OnyxDestroy`.
 - `FixInventoryFlicker` (`true`): Uses the game's single-sample/FXAA path for the inventory model, matches preview buffers to the output size, and keeps the displayed character's skinned meshes updating. World MSAA is independent.
-- `FixShipDuelBearing` (`true`): Animates the bottom-center naval combat dial from the two live bearings, using unscaled time and explicitly refreshing the UI geometry.
+- `FixShipDuelBearing` (`true`): Handles missing controller elements on the PC naval combat dial. Animates turns from the live bearings and sailing from the distance each ship actually moved, using unscaled time.
 
 ## Checking the visual fixes
 
 Restart the game after changing either setting. For a comparison, switch one setting at a time and load the same save.
 
 - **Inventory:** switch between characters, rotate the model, change equipment and reopen the inventory. Compare with the same graphics settings, especially MSAA.
-- **Naval duel:** turn to port or starboard. The small ship should move around the dial while the large ship tilts and returns upright. When the opponent turns, the small ship rotates in place. Changing only the distance updates the number, not the bearing.
+- **Naval duel:** sail at full or half speed. When the move resolves, the moving ship should briefly slide forward and return, even if the bearing stays the same. On a turn to port or starboard, the small ship moves around the dial while the large ship tilts and returns upright. When the opponent turns, the small ship rotates in place. Check `Naval dial:` in `BepInEx\LogOutput.log` for panel initialization, movement, range and bearings.
 
 ## Verifying the long-session fix
 
