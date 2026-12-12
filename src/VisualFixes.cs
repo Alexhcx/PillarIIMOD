@@ -178,6 +178,7 @@ namespace PoE2PerfFix
         private Quaternion _neutral, _orbitFrom, _orbitTo, _enemyFrom, _enemyTo;
         private Bearing _playerBearing, _enemyBearing;
         private float _orbitTime, _enemyTime, _tilt;
+        private const float AnimationSpeed = 0.75f;
         private const float Duration = 0.45f;
         private const float SailDuration = 0.8f;
         private static int _duel;
@@ -304,7 +305,7 @@ namespace PoE2PerfFix
                 _enemyTime = 0f;
             }
             if (_orbitTime >= 1f && _enemyTime >= 1f && _playerSail >= 1f && _enemySail >= 1f) return;
-            float delta = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            float delta = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * AnimationSpeed;
             if (delta <= 0f) return;
             if (_orbitTime == 0f || _enemyTime == 0f || _playerSail == 0f || _enemySail == 0f)
                 Plugin.Log.LogInfo("[PoE2PerfFix] Naval dial: animating " + player + "/" + enemy +
