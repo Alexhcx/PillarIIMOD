@@ -26,7 +26,10 @@ $outDll = Join-Path $outDir "PoE2PerfFix.dll"
 $srcFiles = @(
     (Join-Path $root "src\MonoGcNative.cs"),
     (Join-Path $root "src\GameReflector.cs"),
+    (Join-Path $root "src\WeakRegistry.cs"),
     (Join-Path $root "src\PerfPatches.cs"),
+    (Join-Path $root "src\SelectionCircleToggle.cs"),
+    (Join-Path $root "src\VisualFixes.cs"),
     (Join-Path $root "src\TelemetryMonitor.cs"),
     (Join-Path $root "src\Plugin.cs")
 )
@@ -39,6 +42,7 @@ $argsList = @(
     "/out:$outDll",
     "/r:$bepCore\BepInEx.dll",
     "/r:$bepCore\0Harmony.dll",
+    "/r:$UnityRefDir\Assembly-CSharp.dll",
     "/r:$UnityRefDir\UnityEngine.dll",
     "/r:$UnityRefDir\UnityEngine.CoreModule.dll",
     "/r:$UnityRefDir\UnityEngine.IMGUIModule.dll",

@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -8,21 +7,24 @@ using UnityEngine;
 namespace PoE2PerfFix
 {
     /// <summary>
-    /// Modular, toggleable Harmony patches targeting the verified session-degradation root causes
+    /// Modular, toggleable Harmony patches targeting potential session degradation
     /// in Pillars of Eternity II: Deadfire (v5.1.0 / Unity 2019.4.41).
     /// </summary>
     internal static class PerfPatches
     {
         public static long TotalAbilitiesPurged;
         public static long TotalAttacksPurged;
+        public static long TotalOnyxPurged;
         public static long TotalTogglesPurged;
         public static long TotalPrefabsCleared;
         public static long TotalSceneCleanups;
         public static long TotalManualCleanups;
 
-        private static int _abilityFrameCounter;
-        private static int _attackFrameCounter;
+        private static int _lastManagerGc = -1;
+        private static int _lastOnyxGc = -1;
+        private static float _nextOnyxSweep;
         private static int _toggleFrameCounter;
+        private static bool _manualCleanupRunning;
 
         public static void ApplyAll(Harmony harmony)
         {
@@ -34,21 +36,8 @@ namespace PoE2PerfFix
                 Plugin.Log.LogInfo("[PoE2PerfFix] SceneLoadManager.s_sceneStreamingMode set to Disabled (0).");
             }
 
-            TryPatch(
-                harmony,
-                GameReflector.TypeAbilityManager,
-                "OnyxUpdate",
-                null,
-                new HarmonyMethod(typeof(PerfPatches), "AbilityManager_OnyxUpdate_Postfix")
-            );
-
-            TryPatch(
-                harmony,
-                GameReflector.TypeAttackManager,
-                "OnyxUpdate",
-                null,
-                new HarmonyMethod(typeof(PerfPatches), "AttackManager_OnyxUpdate_Postfix")
-            );
+            if (Plugin.FixOnyxRegistryLeak.Value && GameReflector.GetOnyxRegistry() == null)
+                Plugin.Log.LogWarning("[PoE2PerfFix] OnyxObject.s_allObjects unavailable; registry cleanup skipped.");
 
             TryPatch(
                 harmony,
@@ -91,7 +80,7 @@ namespace PoE2PerfFix
             );
         }
 
-        private static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix, HarmonyMethod postfix)
+        internal static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix, HarmonyMethod postfix)
         {
             try
             {
@@ -118,23 +107,36 @@ namespace PoE2PerfFix
             }
         }
 
-        /// <summary>
-        /// Purges dead WeakReference entries (!IsAlive || Target == null) from a static List<WeakReference>.
-        /// </summary>
-        public static int PurgeDeadWeakRefs(List<WeakReference> list)
+        // Called on the main thread at HUD sample time, even with telemetry disabled.
+        // No new dead short weak targets are expected between collections.
+        public static void CheckForCollection()
         {
-            if (list == null || list.Count == 0) return 0;
-            int removed = 0;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                WeakReference wr = list[i];
-                if (wr == null || !wr.IsAlive || wr.Target == null)
-                {
-                    list.RemoveAt(i);
-                    removed++;
-                }
-            }
-            return removed;
+            if (_manualCleanupRunning) return;
+            int gc = GC.CollectionCount(0);
+            bool sweepOnyx = Plugin.FixOnyxRegistryLeak.Value && gc != _lastOnyxGc
+                && Time.realtimeSinceStartup >= _nextOnyxSweep;
+            if (gc == _lastManagerGc && !sweepOnyx) return;
+            if (GameReflector.IsLoading()) return;
+
+            if (gc != _lastManagerGc) PurgeManagers(gc, false);
+            if (sweepOnyx && !GameReflector.GetInCombat()) PurgeOnyxRegistry(gc);
+        }
+
+        private static void PurgeManagers(int gc, bool manual)
+        {
+            if (manual || Plugin.FixAbilityManagerLeak.Value)
+                TotalAbilitiesPurged += WeakRegistry.Purge(GameReflector.GetAbilitiesList());
+            if (manual || Plugin.FixAttackManagerLeak.Value)
+                TotalAttacksPurged += WeakRegistry.Purge(GameReflector.GetAttacksList());
+            _lastManagerGc = gc;
+        }
+
+        private static void PurgeOnyxRegistry(int gc)
+        {
+            if (!Plugin.FixOnyxRegistryLeak.Value) return;
+            TotalOnyxPurged += WeakRegistry.Purge(GameReflector.GetOnyxRegistry());
+            _lastOnyxGc = gc;
+            _nextOnyxSweep = Time.realtimeSinceStartup + 60f;
         }
 
         /// <summary>
@@ -212,53 +214,58 @@ namespace PoE2PerfFix
             catch { }
         }
 
-        public static void RunManualCleanup()
+        public static IEnumerator RunManualCleanup()
         {
-            TotalManualCleanups++;
-            int ab = PurgeDeadWeakRefs(GameReflector.GetAbilitiesList());
-            int at = PurgeDeadWeakRefs(GameReflector.GetAttacksList());
-            TotalAbilitiesPurged += ab;
-            TotalAttacksPurged += at;
-
-            int tg = PurgeConditionalToggleNulls();
-            int pf = Plugin.ClearPrefabCachesOnSceneLoad.Value ? ClearResourcePrefabCaches() : 0;
-
-            if (Plugin.FixUIEventLeaks.Value)
-                CleanStaticUIEventDeadTargets();
-
+            if (_manualCleanupRunning || GameReflector.IsLoading()) yield break;
+            _manualCleanupRunning = true;
             try
             {
+                if (TelemetryMonitor.Instance != null)
+                    TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_BEGIN");
+                int pf = Plugin.ClearPrefabCachesOnSceneLoad.Value ? ClearResourcePrefabCaches() : 0;
+                if (Plugin.FixUIEventLeaks.Value) CleanStaticUIEventDeadTargets();
+
+                // Unloading is asynchronous. Only inspect weak targets after it finishes.
+                yield return Resources.UnloadUnusedAssets();
+                if (GameReflector.IsLoading()) yield break;
+                GC.Collect();
+                int gc = GC.CollectionCount(0);
+                long ab = TotalAbilitiesPurged, at = TotalAttacksPurged, onyx = TotalOnyxPurged;
+                PurgeManagers(gc, true);
+                PurgeOnyxRegistry(gc);
+                int tg = PurgeConditionalToggleNulls();
                 if (GameReflector.MethodRemoveNullEntriesFromAssetCache != null)
                     GameReflector.MethodRemoveNullEntriesFromAssetCache.Invoke(null, null);
+
+                TotalManualCleanups++;
+                Plugin.Log.LogInfo(string.Format(
+                    "[PoE2PerfFix] Manual cleanup complete: abilities={0}, attacks={1}, toggles={2}, prefabs={3}, onyx={4}",
+                    TotalAbilitiesPurged - ab, TotalAttacksPurged - at, tg, pf, TotalOnyxPurged - onyx));
+                if (TelemetryMonitor.Instance != null)
+                    TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_PURGE");
             }
-            catch { }
-
-            Resources.UnloadUnusedAssets();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-
-            Plugin.Log.LogInfo(string.Format(
-                "[PoE2PerfFix] Manual cleanup complete: abilities={0}, attacks={1}, toggles={2}, prefabs={3}",
-                ab, at, tg, pf));
-
-            if (TelemetryMonitor.Instance != null)
-                TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_PURGE");
+            finally
+            {
+                _manualCleanupRunning = false;
+            }
         }
 
-        private static int PurgeConditionalToggleNulls()
+        private static int PurgeConditionalToggleNulls(object instance = null)
         {
             int removed = 0;
             try
             {
-                if (GameReflector.PropConditionalToggleManagerInstance == null) return 0;
-                UnityEngine.Object inst = GameReflector.PropConditionalToggleManagerInstance.GetValue(null, null) as UnityEngine.Object;
+                if (instance == null && GameReflector.PropConditionalToggleManagerInstance != null)
+                    instance = GameReflector.PropConditionalToggleManagerInstance.GetValue(null, null);
+                UnityEngine.Object inst = instance as UnityEngine.Object;
                 if (inst == null) return 0;
 
                 if (GameReflector.FieldActiveToggleList != null)
                     removed += PurgeNullUnityObjects(GameReflector.FieldActiveToggleList.GetValue(inst) as IList);
                 if (GameReflector.FieldInactiveToggleList != null)
                     removed += PurgeNullUnityObjects(GameReflector.FieldInactiveToggleList.GetValue(inst) as IList);
+                if (GameReflector.FieldScriptInactiveToggleList != null)
+                    removed += PurgeNullUnityObjects(GameReflector.FieldScriptInactiveToggleList.GetValue(inst) as IList);
             }
             catch { }
             TotalTogglesPurged += removed;
@@ -267,59 +274,10 @@ namespace PoE2PerfFix
 
         // --- Harmony Patch Callbacks ---
 
-        private static void AbilityManager_OnyxUpdate_Postfix()
-        {
-            if (!Plugin.FixAbilityManagerLeak.Value) return;
-            _abilityFrameCounter++;
-            if (_abilityFrameCounter < 60) return;
-            _abilityFrameCounter = 0;
-
-            TotalAbilitiesPurged += PurgeDeadWeakRefs(GameReflector.GetAbilitiesList());
-        }
-
-        private static void AttackManager_OnyxUpdate_Postfix()
-        {
-            if (!Plugin.FixAttackManagerLeak.Value) return;
-            _attackFrameCounter++;
-            if (_attackFrameCounter < 60) return;
-            _attackFrameCounter = 0;
-
-            TotalAttacksPurged += PurgeDeadWeakRefs(GameReflector.GetAttacksList());
-        }
-
         private static void ConditionalToggleManager_ResetBetweenSceneLoads_Postfix(object __instance)
         {
-            if (!Plugin.FixConditionalToggleLeak.Value || __instance == null) return;
-            try
-            {
-                IList activeList = GameReflector.FieldActiveToggleList != null
-                    ? GameReflector.FieldActiveToggleList.GetValue(__instance) as IList
-                    : null;
-                if (activeList != null)
-                {
-                    if (Plugin.DisableVisitedScenesInMemory.Value)
-                    {
-                        // When visited scenes are not cached in RAM, all previous scene toggles are unloaded.
-                        // Only keep toggles that still live on DontDestroyOnLoad objects; drop scene toggles & nulls.
-                        int removed = 0;
-                        for (int i = activeList.Count - 1; i >= 0; i--)
-                        {
-                            Component comp = activeList[i] as Component;
-                            if (comp == null || comp.gameObject == null || !comp.gameObject.activeInHierarchy)
-                            {
-                                activeList.RemoveAt(i);
-                                removed++;
-                            }
-                        }
-                        TotalTogglesPurged += removed;
-                    }
-                    else
-                    {
-                        TotalTogglesPurged += PurgeNullUnityObjects(activeList);
-                    }
-                }
-            }
-            catch { }
+            if (Plugin.FixConditionalToggleLeak.Value)
+                PurgeConditionalToggleNulls(__instance);
         }
 
         private static void ConditionalToggleManager_OnyxUpdate_Postfix(object __instance)
@@ -329,14 +287,7 @@ namespace PoE2PerfFix
             if (_toggleFrameCounter < 120) return;
             _toggleFrameCounter = 0;
 
-            try
-            {
-                if (GameReflector.FieldActiveToggleList != null)
-                    TotalTogglesPurged += PurgeNullUnityObjects(GameReflector.FieldActiveToggleList.GetValue(__instance) as IList);
-                if (GameReflector.FieldInactiveToggleList != null)
-                    TotalTogglesPurged += PurgeNullUnityObjects(GameReflector.FieldInactiveToggleList.GetValue(__instance) as IList);
-            }
-            catch { }
+            PurgeConditionalToggleNulls(__instance);
         }
 
         private static void GameState_HandleBeginLevelSwitch_Postfix()
@@ -346,37 +297,24 @@ namespace PoE2PerfFix
             if (Plugin.DisableVisitedScenesInMemory.Value)
                 GameReflector.SetSceneStreamingDisabled();
 
-            if (Plugin.FixAbilityManagerLeak.Value)
-                TotalAbilitiesPurged += PurgeDeadWeakRefs(GameReflector.GetAbilitiesList());
-
-            if (Plugin.FixAttackManagerLeak.Value)
-                TotalAttacksPurged += PurgeDeadWeakRefs(GameReflector.GetAttacksList());
-
-            if (Plugin.FixConditionalToggleLeak.Value)
-                PurgeConditionalToggleNulls();
-
             if (Plugin.ClearPrefabCachesOnSceneLoad.Value)
                 ClearResourcePrefabCaches();
-
-            if (Plugin.FixUIEventLeaks.Value)
-                CleanStaticUIEventDeadTargets();
         }
 
         private static void GameState_FinalizeLevelLoad_Postfix()
         {
-            if (Plugin.FixAbilityManagerLeak.Value)
-                TotalAbilitiesPurged += PurgeDeadWeakRefs(GameReflector.GetAbilitiesList());
-
-            if (Plugin.FixAttackManagerLeak.Value)
-                TotalAttacksPurged += PurgeDeadWeakRefs(GameReflector.GetAttacksList());
-
+            // The old scene's Unity objects are now destroyed, unlike at switch start.
+            if (Plugin.FixUIEventLeaks.Value)
+                CleanStaticUIEventDeadTargets();
             if (Plugin.FixConditionalToggleLeak.Value)
                 PurgeConditionalToggleNulls();
 
             if (Plugin.ForceGcOnSceneTransition.Value)
-            {
                 GC.Collect();
-            }
+
+            int gc = GC.CollectionCount(0);
+            PurgeManagers(gc, false);
+            PurgeOnyxRegistry(gc);
 
             if (TelemetryMonitor.Instance != null)
                 TelemetryMonitor.Instance.LogCsvSnapshot("SCENE_LOAD");
