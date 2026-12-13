@@ -49,7 +49,6 @@ namespace PoE2PerfFix
         private GUIStyle _textStyle;
         private Rect _hudRect = new Rect(12f, 12f, 540f, 340f);
         private string _csvPath;
-        private bool _csvHeaderWritten;
         private bool _csvErrorLogged;
 
         private struct MetricsSnapshot
@@ -228,21 +227,6 @@ namespace PoE2PerfFix
                 MetricsSnapshot s = CaptureMetrics(window);
                 CultureInfo inv = CultureInfo.InvariantCulture;
 
-                if (!_csvHeaderWritten)
-                {
-                    if (!File.Exists(_csvPath) || new FileInfo(_csvPath).Length == 0)
-                    {
-                        File.WriteAllText(_csvPath,
-                            "TimestampUtc,Event,SessionSec,Map,SceneLoads,LoadedScenes,StreamMode,InCombat," +
-                            "FPS,FrameMs,MaxSpikeMs,GcIncremental,GcTimeSliceMs,GcUsedMB,GcHeapMB,GcCount," +
-                            "Abilities,AbilitiesDead,AbilitiesPurged,Attacks,AttacksDead,AttacksPurged," +
-                            "Consumables,ConsumablesDead,TogglesAct,TogglesActNull,TogglesInact,TogglesPurged," +
-                            "VfxCache,ProjCache,TrapCache,LoadedAssets,OnyxObjects,OnyxUpdate,OnyxLateUpdate," +
-                            "Factions,AI,Movers,Projectiles,UILabels,OnyxPurged,UnityAllocatedMB,UnityReservedMB,WindowSec\r\n");
-                    }
-                    _csvHeaderWritten = true;
-                }
-
                 string line = string.Format(inv,
                     "{0},{1},{2:0.0},{3},{4},{5},{6},{7}," +
                     "{8:0.0},{9:0.00},{10:0.00},{11},{12:0.0},{13:0.0},{14:0.0},{15}," +
@@ -295,7 +279,8 @@ namespace PoE2PerfFix
                     s.UnityReservedBytes / 1048576.0,
                     window.Seconds);
 
-                File.AppendAllText(_csvPath, line);
+                TelemetryCsv.Append(_csvPath, line, Plugin.CsvMaxSizeMB.Value * 1024L * 1024L);
+                _csvErrorLogged = false;
             }
             catch (Exception ex)
             {

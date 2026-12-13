@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -12,7 +13,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.3.3";
+        public const string PluginVersion = "1.4.0";
 
         internal static ManualLogSource Log;
 
@@ -20,6 +21,8 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> EnableOverlay;
         internal static ConfigEntry<bool> EnableCsvLogging;
         internal static ConfigEntry<float> CsvIntervalSeconds;
+        internal static ConfigEntry<int> CsvMaxSizeMB;
+        internal static ConfigEntry<ControllerMode> Controllers;
         internal static ConfigEntry<KeyCode> ToggleOverlayKey;
         internal static ConfigEntry<KeyCode> ManualCleanupKey;
         internal static ConfigEntry<KeyCode> ToggleSelectionCirclesKey;
@@ -38,6 +41,7 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> FixShipDuelBearing;
 
         private Harmony _harmony;
+        private DateTime _configWriteTime;
 
         private void Awake()
         {
@@ -49,6 +53,13 @@ namespace PoE2PerfFix
                 "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry_v2.csv.");
             CsvIntervalSeconds = Config.Bind("Telemetry", "CsvIntervalSeconds", 10.0f,
                 "Interval in seconds between periodic CSV telemetry snapshots.");
+            CsvMaxSizeMB = Config.Bind("Telemetry", "CsvMaxSizeMB", 5,
+                new ConfigDescription("Maximum size per telemetry CSV in MiB. Keeps one previous file.",
+                    new AcceptableValueRange<int>(1, 1024)));
+            Controllers = Config.Bind("Input", "Controllers", ControllerMode.All,
+                "All = game default. GamepadsOnly = require XInput activity to enter gamepad mode " +
+                "(helps with menu flicker from flight sticks and wheels). None = keyboard and mouse only. " +
+                "After editing this file, switch back to the game to apply.");
             ToggleOverlayKey = Config.Bind("Telemetry", "ToggleOverlayKey", KeyCode.F9,
                 "Hotkey to toggle the telemetry HUD overlay.");
             ManualCleanupKey = Config.Bind("Telemetry", "ManualCleanupKey", KeyCode.F10,
@@ -84,6 +95,7 @@ namespace PoE2PerfFix
                 _harmony = new Harmony(PluginGuid);
                 PerfPatches.ApplyAll(_harmony);
                 VisualFixes.Apply(_harmony);
+                InputFilter.Apply(_harmony);
             }
             catch (Exception ex)
             {
@@ -108,6 +120,30 @@ namespace PoE2PerfFix
                 "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.0}ms), Heap={3:0.0}MB",
                 PluginVersion, gc.NativeAvailable ? gc.IsIncremental.ToString() : "unknown",
                 gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0)));
+        }
+
+        // BepInEx 5 does not watch .cfg files. Reload on focus rather than
+        // polling the disk every frame or requiring a separate config manager.
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused || Controllers == null) return;
+            try
+            {
+                DateTime modified = File.GetLastWriteTimeUtc(Config.ConfigFilePath);
+                if (modified == _configWriteTime || !File.Exists(Config.ConfigFilePath)) return;
+                bool autoSave = Config.SaveOnConfigSet;
+                try
+                {
+                    Config.SaveOnConfigSet = false;
+                    Config.Reload();
+                    _configWriteTime = modified;
+                }
+                finally { Config.SaveOnConfigSet = autoSave; }
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[PoE2PerfFix] Could not reload settings: " + ex.Message);
+            }
         }
     }
 }

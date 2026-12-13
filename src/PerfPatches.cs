@@ -80,7 +80,8 @@ namespace PoE2PerfFix
             );
         }
 
-        internal static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix, HarmonyMethod postfix)
+        internal static void TryPatch(Harmony harmony, Type targetType, string methodName, HarmonyMethod prefix,
+            HarmonyMethod postfix, HarmonyMethod finalizer = null)
         {
             try
             {
@@ -98,7 +99,7 @@ namespace PoE2PerfFix
                     Plugin.Log.LogWarning("[PoE2PerfFix] Method not found: " + targetType.FullName + "::" + methodName);
                     return;
                 }
-                harmony.Patch(target, prefix, postfix);
+                harmony.Patch(target, prefix, postfix, null, finalizer, null);
                 Plugin.Log.LogInfo("[PoE2PerfFix] Patched " + targetType.FullName + "::" + methodName);
             }
             catch (Exception ex)

@@ -24,6 +24,8 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   "%ROOT%src\PerfPatches.cs" ^
   "%ROOT%src\SelectionCircleToggle.cs" ^
   "%ROOT%src\VisualFixes.cs" ^
+  "%ROOT%src\InputFilter.cs" ^
+  "%ROOT%src\TelemetryCsv.cs" ^
   "%ROOT%src\TelemetryMonitor.cs" ^
   "%ROOT%src\Plugin.cs"
 
