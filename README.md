@@ -12,8 +12,28 @@ A **BepInEx 5 / Harmony** mod created to diagnose and fix progressive FPS degrad
 - **`F11`**: Hide or restore the ground rings of selected party members, even with the HUD off. The game still controls targeting, engagement and flanking indicators. The preference persists between sessions. To change the hotkey, edit `ToggleSelectionCirclesKey` in `[Immersion]` in `BepInEx\config\com.poe2.perffix.cfg`. `HideSelectionCircles` defaults to `false`.
 - **`F10`**: Request a cleanup. The mod waits for `Resources.UnloadUnusedAssets()` to finish, runs one managed collection and prunes dead references. Requests during loading or another cleanup are ignored. Manual cleanup always prunes abilities, attacks and destroyed toggles; the Onyx, UI and prefab settings still apply.
 
+## Flickering or unresponsive menus with a joystick connected
+
+Deadfire can mistake a resting throttle, flight stick or wheel for gamepad input. If the menu keeps switching between mouse and controller prompts, open `BepInEx\config\com.poe2.perffix.cfg` and change the existing `[Input]` setting:
+
+```ini
+[Input]
+Controllers = GamepadsOnly
+```
+
+Save the file, switch back to the game and move the mouse. The filter takes effect without a restart. Check `BepInEx\LogOutput.log` for `Controllers=GamepadsOnly`.
+
+- `All` (default): use the game's original input handling, including non-XInput controllers.
+- `GamepadsOnly`: require activity from an XInput pad (Windows or Proton) to enter gamepad mode. Keyboard and mouse still work. If your controller is not exposed through XInput, use `All`. Once in gamepad mode, Unity can still combine inputs from a pad and a joystick.
+- `None`: use keyboard and mouse only.
+
+Thanks to **bacon** for the [original filter and HOTAS report](https://dpaste.org/ghPoy).
+
 ## What the HUD and CSV Monitor
 Since version 1.1 the mod writes `BepInEx\PoE2PerfFix_telemetry_v2.csv` every 10 seconds, after map transitions, and before/after manual cleanup. Keep the old CSV separate: version 1.0 incorrectly formatted milliseconds and memory values.
+
+In `[Telemetry]`, `CsvMaxSizeMB` limits each new log to **5 MiB** by default (range: 1–1024). Before a row would exceed the limit, the current file becomes `PoE2PerfFix_telemetry_v2.previous.csv`, replacing the previous backup. A new log starts with the same header. An oversized log from an older version is preserved in full at the first rotation. Set `EnableCsvLogging = false` to stop recording.
+
 - **Average FPS, frame time (ms), and maximum frame-time spike**: the HUD uses a half-second window. CSV rows cover all frames since the previous row (`WindowSec`), including stalls.
 - **Boehm GC state via `mono-2.0-bdwgc.dll`**: incremental mode (`GcIncremental`: 1 on, 0 off, -1 unavailable), time slice, used/total heap (MB), and collection count. `UnityAllocatedMB` and `UnityReservedMB` track Unity's allocator separately. Do not sum these with the Mono heap.
 - **`AbilityManager.m_abilities` and `AttackManager.m_attacks`**: total vs. dead `WeakReference`s (`!IsAlive`), and the total purged by the mod
@@ -46,7 +66,7 @@ Restart the game after changing either setting. For a comparison, switch one set
 
 `OnyxObject` registers each GUID with a short `WeakReference`. Its finalizer compares the target with the object being finalized, but the GC can clear the target first. The dictionary then retains the GUID and wrapper. `FindObjectByID` already returns null for such entries. This explains registry growth; the impact on FPS needs to be measured in gameplay.
 
-Build with `build.bat` or `.\build.ps1`. Run `pwsh -File .\tests\WeakRegistry.ps1` to exercise the compiled plugin against the installed game's `OnyxObject` in an isolated .NET process.
+Build with `build.bat` or `.\build.ps1`. Run `pwsh -File .\tests\WeakRegistry.ps1` to exercise the compiled plugin against the installed game's `OnyxObject` in an isolated .NET process. Run `pwsh -File .\tests\TelemetryCsv.ps1` to verify log rotation using temporary files.
 
 For an in-game comparison, restart from the same save with `FixOnyxRegistryLeak=false`, then `true`. Repeat the same route and revisit the same map and camera position. Keep other settings fixed, avoid F10 during the comparison, and compare `TICK` rows outside combat and loading. Check `OnyxObjects`, `OnyxPurged`, `GcUsedMB`, `UnityAllocatedMB`, `FrameMs` and `MaxSpikeMs`. A larger reserved heap alone does not prove a leak.
 
