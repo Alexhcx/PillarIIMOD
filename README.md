@@ -9,7 +9,7 @@ A **BepInEx 5 / Harmony** mod created to diagnose and fix progressive FPS degrad
 
 ## In-Game Hotkeys
 - **`F9`**: Show or hide the real-time telemetry HUD.
-- **`F11`**: Hide or restore the ground rings of selected party members, even with the HUD off. The game still controls targeting, engagement and flanking indicators. The preference persists between sessions. To change the hotkey, edit `ToggleSelectionCirclesKey` in `[Immersion]` in `BepInEx\config\com.poe2.perffix.cfg`. `HideSelectionCircles` defaults to `false`.
+- **`F11`**: Hide or restore the ground rings of all active party members and companions (including unselected party members, animal companions, and party summons — whether all or only one character is selected), even with the HUD off. Hostile or charmed/dominated units, targeting, engagement, and flanking indicators remain controlled by the game. The preference persists between sessions. To change the hotkey, edit `ToggleSelectionCirclesKey` in `[Immersion]` in `BepInEx\config\com.poe2.perffix.cfg`. `HideSelectionCircles` defaults to `false`.
 - **`F10`**: Request a cleanup. The mod waits for `Resources.UnloadUnusedAssets()` to finish, runs one managed collection and prunes dead references. Requests during loading or another cleanup are ignored. Manual cleanup always prunes abilities, attacks and destroyed toggles; the Onyx, UI and prefab settings still apply.
 
 ## Flickering or unresponsive menus with a joystick connected

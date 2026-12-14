@@ -9,9 +9,10 @@ namespace PoE2PerfFix
 {
     internal sealed class SelectionCircleToggle : MonoBehaviour
     {
-        private FieldInfo _partyInstance, _selectedMembers, _faction, _selectionCircle, _ring;
-        private readonly List<MeshRenderer> _selected = new List<MeshRenderer>(8);
-        private readonly List<MeshRenderer> _hidden = new List<MeshRenderer>(8);
+        private FieldInfo _partyInstance, _activeMembers, _selectedMembers, _faction, _selectionCircle, _ring;
+        private Func<object, bool> _isHostile;
+        private readonly List<MeshRenderer> _targets = new List<MeshRenderer>(16);
+        private readonly List<MeshRenderer> _hidden = new List<MeshRenderer>(16);
 
         private void Awake()
         {
@@ -20,14 +21,19 @@ namespace PoE2PerfFix
             {
                 Assembly game = GameReflector.GameAssembly;
                 Type party = game.GetType("Game.PartyManager", true);
+                Type faction = game.GetType("Game.Faction", true);
                 // Read the existing singleton without causing a scene lookup during boot.
                 _partyInstance = party.BaseType.GetField("s_instance", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                _activeMembers = party.GetField("m_activePartyMembers", instance);
                 _selectedMembers = party.GetField("m_selectedPartyMembers", instance);
                 _faction = game.GetType("Game.PartyMember", true).GetField("<Faction>k__BackingField", instance);
-                _selectionCircle = game.GetType("Game.Faction", true).GetField("m_selectionCircle", instance);
+                _selectionCircle = faction.GetField("m_selectionCircle", instance);
                 _ring = game.GetType("Game.SelectionCircle", true).GetField("m_Circle", instance);
-                if (_partyInstance == null || _selectedMembers == null || _faction == null ||
-                    _selectionCircle == null || _ring == null || _ring.FieldType != typeof(MeshRenderer))
+                MethodInfo isHostile = faction.GetMethod("IsHostileToPlayer", instance, null, Type.EmptyTypes, null);
+                if (isHostile != null && isHostile.ReturnType == typeof(bool))
+                    _isHostile = BindPredicate(isHostile);
+                if (_partyInstance == null || _activeMembers == null || _selectedMembers == null ||
+                    _faction == null || _selectionCircle == null || _ring == null || _ring.FieldType != typeof(MeshRenderer))
                     throw new MissingFieldException("Unexpected party or selection circle layout.");
             }
             catch (Exception ex)
@@ -37,52 +43,74 @@ namespace PoE2PerfFix
             }
         }
 
+        private static Func<object, bool> BindPredicate(MethodInfo method)
+        {
+            MethodInfo helper = typeof(SelectionCircleToggle)
+                .GetMethod("WrapPredicate", BindingFlags.Static | BindingFlags.NonPublic)
+                .MakeGenericMethod(method.DeclaringType);
+            return (Func<object, bool>)helper.Invoke(null, new object[] { method });
+        }
+
+        private static Func<object, bool> WrapPredicate<T>(MethodInfo method) where T : class
+        {
+            Func<T, bool> fn = (Func<T, bool>)Delegate.CreateDelegate(typeof(Func<T, bool>), method);
+            return target => fn((T)target);
+        }
+
         private void LateUpdate()
         {
             if (Input.GetKeyDown(Plugin.ToggleSelectionCirclesKey.Value))
                 Plugin.HideSelectionCircles.Value = !Plugin.HideSelectionCircles.Value;
 
             if (!Plugin.HideSelectionCircles.Value && _hidden.Count == 0) return;
-            if (Plugin.HideSelectionCircles.Value) CollectSelectedRings();
+            if (Plugin.HideSelectionCircles.Value) CollectPartyRings();
 
             // The game controls Renderer.enabled for fog, targeting and HUD visibility.
             // Only override drawing of the base ring, never the other combat meshes.
-            RestoreDeselected();
-            foreach (MeshRenderer ring in _selected)
+            RestoreUntargeted();
+            foreach (MeshRenderer ring in _targets)
             {
                 if (ring.forceRenderingOff) continue;
                 ring.forceRenderingOff = true;
                 if (!_hidden.Contains(ring)) _hidden.Add(ring);
             }
-            _selected.Clear();
+            _targets.Clear();
         }
 
-        private void CollectSelectedRings()
+        private void CollectPartyRings()
         {
             Object party = _partyInstance.GetValue(null) as Object;
             if (party == null) return;
-            IList members = _selectedMembers.GetValue(party) as IList;
-            if (members == null) return;
+            // Faction.ShouldShowSelectionCircle draws rings for every active party member
+            // (including unselected companions, animal companions, and summons), not only
+            // currently selected ones. Keep hostile (e.g. charmed/dominated) members visible.
+            CollectMemberList(_activeMembers.GetValue(party) as IList);
+            CollectMemberList(_selectedMembers.GetValue(party) as IList);
+        }
 
+        private void CollectMemberList(IList members)
+        {
+            if (members == null) return;
             for (int i = 0; i < members.Count; i++)
             {
                 Object member = members[i] as Object;
                 if (member == null) continue;
                 Object faction = _faction.GetValue(member) as Object;
                 if (faction == null) continue;
+                if (_isHostile != null && _isHostile(faction)) continue;
                 Object circle = _selectionCircle.GetValue(faction) as Object;
                 if (circle == null) continue;
                 MeshRenderer ring = _ring.GetValue(circle) as MeshRenderer;
-                if (ring != null) _selected.Add(ring);
+                if (ring != null && !_targets.Contains(ring)) _targets.Add(ring);
             }
         }
 
-        private void RestoreDeselected()
+        private void RestoreUntargeted()
         {
             for (int i = _hidden.Count - 1; i >= 0; i--)
             {
                 MeshRenderer ring = _hidden[i];
-                if (ring != null && _selected.Contains(ring)) continue;
+                if (ring != null && _targets.Contains(ring)) continue;
                 if (ring != null) ring.forceRenderingOff = false;
                 _hidden.RemoveAt(i);
             }
@@ -90,8 +118,8 @@ namespace PoE2PerfFix
 
         private void OnDisable()
         {
-            _selected.Clear();
-            RestoreDeselected();
+            _targets.Clear();
+            RestoreUntargeted();
         }
     }
 }

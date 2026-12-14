@@ -13,7 +13,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.4.0";
+        public const string PluginVersion = "1.4.1";
 
         internal static ManualLogSource Log;
 
@@ -65,9 +65,9 @@ namespace PoE2PerfFix
             ManualCleanupKey = Config.Bind("Telemetry", "ManualCleanupKey", KeyCode.F10,
                 "Hotkey to manually purge dead WeakReferences, null toggles, prefab caches, UnloadUnusedAssets, and GC.Collect.");
             ToggleSelectionCirclesKey = Config.Bind("Immersion", "ToggleSelectionCirclesKey", KeyCode.F11,
-                "Toggle the ground rings of selected party members, independently of the telemetry HUD.");
+                "Toggle the ground rings of active party members and companions, independently of the telemetry HUD.");
             HideSelectionCircles = Config.Bind("Immersion", "HideSelectionCircles", false,
-                "Hide selected party members' ground rings. The hotkey saves this preference.");
+                "Hide active party members' and companions' ground rings (whether all or only one character is selected). The hotkey saves this preference.");
 
             FixAbilityManagerLeak = Config.Bind("Patches", "FixAbilityManagerLeak", true,
                 "Purges dead (!IsAlive) WeakReferences leaked by Game.AbilityManager.OnyxUpdate.");
