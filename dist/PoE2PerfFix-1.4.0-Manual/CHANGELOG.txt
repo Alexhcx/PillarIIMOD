@@ -1,0 +1,48 @@
+PoE2PerfFix | Changelog
+Pillars of Eternity II: Deadfire
+
+1.4.0
+  - Added an optional controller filter for flickering or unresponsive menus
+    caused by flight sticks, throttles and wheels. Thanks to bacon for the
+    report and original patch.
+  - Set Controllers to GamepadsOnly or None under [Input] and switch back to
+    the game to apply the filter. All remains the default.()
+  - Limited telemetry logs to 5 MiB per file by default. Keeps one previous
+    CSV and restores the header after rotation. Adjust CsvMaxSizeMB under
+    [Telemetry] to change the limit.
+
+1.3.3
+  - Set both sailing and turning animations to one second for both ships.
+    The animations use real time, independent of the game's time scale.
+
+1.3.2
+  - Reduced the speed of naval dial animations to 75% of the 1.3.1 speed.
+
+1.3.1
+  - Fixed a naval dial startup error caused by a missing controller button
+    in the PC interface.
+  - Added sailing feedback at full and half speed, even when the bearing
+    or range stays the same.
+  - Prevented competing rotations from overriding ship movements and kept
+    animations in sync when the interaction panel reopened.
+  - Added naval action and animation details to the BepInEx log.
+
+1.3.0
+  - Updated inventory preview rendering to reduce flicker when switching
+    characters, changing equipment or resizing the preview.
+  - Added naval dial animations based on both ships' bearings.
+
+1.2.0
+  - Added F11 to hide or restore selected party members' ground circles.
+    The hotkey is configurable and the setting persists between sessions.
+
+1.1.0
+  - Added cleanup for expired entries in the Onyx object registry.
+  - Improved cleanup after map transitions and manual cleanup requests.
+  - Corrected frame-time and memory reporting. Added a versioned CSV file,
+    frame-time spikes, and counters for Onyx objects and update activity.
+
+1.0.0
+  - Introduced the performance overlay, CSV logging and manual cleanup.
+  - Added configurable cleanup for abilities, attacks, conditional toggles,
+    UI event handlers, visited scenes and cached resources.
