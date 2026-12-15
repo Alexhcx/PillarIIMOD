@@ -39,15 +39,24 @@ namespace PoE2PerfFix
             }
         }
 
-        // GC rate tracking
+        // GC rate & managed allocation rate tracking
         private int _lastGcCount;
         private int _gcDeltaWindow;
+        private long _lastGcUsedBytes;
+        private double _allocRateMbPerSec;
+
+        // CPU profiler window cache
+        private bool _hasCpuProfile;
+        private double _cpuUpdMs;
+        private double _cpuLateMs;
+        private string _cpuTopLine1 = "";
+        private string _cpuTopLine2 = "";
 
         // Cached display string (rebuilt only every 0.5s to keep HUD near-zero allocation)
         private string _hudText = "Initializing PoE2PerfFix Telemetry...";
         private GUIStyle _boxStyle;
         private GUIStyle _textStyle;
-        private Rect _hudRect = new Rect(12f, 12f, 540f, 340f);
+        private Rect _hudRect = new Rect(12f, 12f, 590f, 380f);
         private string _csvPath;
         private bool _csvErrorLogged;
 
@@ -68,7 +77,7 @@ namespace PoE2PerfFix
             public int AttacksTotal, AttacksDead;
             public int ConsumablesTotal, ConsumablesDead;
             public int TogglesActive, TogglesActiveNulls, TogglesInactive, TogglesInactiveNulls;
-            public int EffectsCache, ProjCache, TrapCache, LoadedAssetsCache;
+            public int EffectsCache, ProjCache, TrapCache, LoadedAssetsCache, GlossaryCache;
             public int OnyxObjectsCount;
             public int OnyxUpdateCount, OnyxLateUpdateCount;
             public string TopOnyxUpdateTypes;
@@ -83,6 +92,7 @@ namespace PoE2PerfFix
             _csvPath = Path.Combine(Paths.BepInExRootPath, "PoE2PerfFix_telemetry_v2.csv");
             MonoGcNative.GcSnapshot gc0 = MonoGcNative.Capture();
             _lastGcCount = gc0.CollectionCount;
+            _lastGcUsedBytes = gc0.UsedBytes;
         }
 
         private void Update()
@@ -94,6 +104,13 @@ namespace PoE2PerfFix
             if (Input.GetKeyDown(Plugin.ToggleOverlayKey.Value))
             {
                 _showOverlay = !_showOverlay;
+            }
+
+            if (Input.GetKeyDown(Plugin.ToggleProfilerKey.Value))
+            {
+                bool nowOn = OnyxProfiler.Toggle();
+                if (nowOn) _showOverlay = true;
+                Plugin.Log.LogInfo("[PoE2PerfFix] Per-type CPU profiler " + (nowOn ? "ENABLED" : "DISABLED"));
             }
 
             if (Input.GetKeyDown(Plugin.ManualCleanupKey.Value))
@@ -108,8 +125,21 @@ namespace PoE2PerfFix
                 {
                     MetricsSnapshot snap = CaptureMetrics(_hudWindow);
                     _gcDeltaWindow = snap.Gc.CollectionCount - _lastGcCount;
+                    if (_gcDeltaWindow == 0 && _lastGcUsedBytes > 0 && snap.Gc.UsedBytes >= _lastGcUsedBytes && _hudWindow.Seconds > 0.05f)
+                    {
+                        double instantMbPerSec = (snap.Gc.UsedBytes - _lastGcUsedBytes) / (1048576.0 * _hudWindow.Seconds);
+                        _allocRateMbPerSec = _allocRateMbPerSec <= 0.0
+                            ? instantMbPerSec
+                            : (_allocRateMbPerSec * 0.6 + instantMbPerSec * 0.4);
+                    }
                     _lastGcCount = snap.Gc.CollectionCount;
+                    _lastGcUsedBytes = snap.Gc.UsedBytes;
+                    _hasCpuProfile = OnyxProfiler.TakeWindowSummary(out _cpuUpdMs, out _cpuLateMs, out _cpuTopLine1, out _cpuTopLine2);
                     RebuildHudText(snap);
+                }
+                else if (OnyxProfiler.Enabled)
+                {
+                    OnyxProfiler.ResetWindow();
                 }
                 _hudWindow = new FrameWindow();
             }
@@ -158,6 +188,7 @@ namespace PoE2PerfFix
             s.ProjCache = GameReflector.GetCollectionCount(GameReflector.FieldProjectilePrefabCache);
             s.TrapCache = GameReflector.GetCollectionCount(GameReflector.FieldTrapPrefabCache);
             s.LoadedAssetsCache = GameReflector.GetCollectionCount(GameReflector.FieldLoadedAssets);
+            s.GlossaryCache = GameReflector.GetCollectionCount(GameReflector.FieldGlossaryCachedResults);
             s.OnyxObjectsCount = GameReflector.GetCollectionCount(GameReflector.FieldAllOnyxObjects);
 
             GameReflector.GetOnyxBehaviorCounts(out s.OnyxUpdateCount, out s.OnyxLateUpdateCount, out s.TopOnyxUpdateTypes);
@@ -179,11 +210,11 @@ namespace PoE2PerfFix
                 s.SessionSec, s.MapName, s.InCombat ? "[COMBAT]" : "");
             sb.AppendFormat("FPS: {0:0.0} ({1:0.00} ms) | Max Spike(0.5s): {2:0.00} ms\n",
                 s.Fps, s.FrameMs, s.MaxSpikeMs);
-            sb.AppendFormat("Mono GC: {0} | Heap: {1:0.0}/{2:0.0} MB | GCs: {3} (+{4})\n",
+            sb.AppendFormat("Mono GC: {0} | Heap: {1:0.0}/{2:0.0} MB | GCs: {3} (+{4}) | Alloc: {5:0.00} MB/s\n",
                 !s.Gc.NativeAvailable ? "UNKNOWN" : s.Gc.IsIncremental
                     ? string.Format("INCREMENTAL ({0:0.0}ms)", s.Gc.TimeSliceMs)
                     : "STOP-THE-WORLD (OFF)",
-                usedMb, heapMb, s.Gc.CollectionCount, _gcDeltaWindow);
+                usedMb, heapMb, s.Gc.CollectionCount, _gcDeltaWindow, _allocRateMbPerSec);
             sb.AppendFormat("Unity: {0:0.0} MB allocated / {1:0.0} MB reserved\n",
                 s.UnityAllocatedBytes / 1048576.0, s.UnityReservedBytes / 1048576.0);
             sb.AppendFormat("Scenes: Loads={0} | InRAM={1} | StreamMode={2}\n",
@@ -191,28 +222,49 @@ namespace PoE2PerfFix
             sb.AppendLine("--- Leak & Per-Frame Counters ---");
             sb.AppendFormat("Abilities : {0,5} (Dead:{1,4}) | Purged total: {2}\n",
                 s.AbilitiesTotal, s.AbilitiesDead, PerfPatches.TotalAbilitiesPurged);
-            sb.AppendFormat("Attacks   : {0,5} (Dead:{1,4}) | Purged total: {2}\n",
-                s.AttacksTotal, s.AttacksDead, PerfPatches.TotalAttacksPurged);
-            sb.AppendFormat("Consumable: {0,5} (Dead:{1,4}) | OnyxObjects: {2} | Purged: {3}\n",
-                s.ConsumablesTotal, s.ConsumablesDead, s.OnyxObjectsCount, PerfPatches.TotalOnyxPurged);
+            sb.AppendFormat("Attacks   : {0,5} (Dead:{1,4}, Act:{2,2}) | Purged: {3}\n",
+                s.AttacksTotal, s.AttacksDead, HotPathPatches.ActiveAttackCount, PerfPatches.TotalAttacksPurged);
+            sb.AppendFormat("Consumable: {0,5} (Dead:{1,4}, Arm:{2,2}) | Purged: {3} | Onyx: {4} (Prg:{5})\n",
+                s.ConsumablesTotal, s.ConsumablesDead, HotPathPatches.ArmedConsumableCount, PerfPatches.TotalConsumablesPurged,
+                s.OnyxObjectsCount, PerfPatches.TotalOnyxPurged);
             sb.AppendFormat("CondToggle: Act={0} (Null:{1}) Inact={2} (Null:{3}) | Purged: {4}\n",
                 s.TogglesActive, s.TogglesActiveNulls, s.TogglesInactive, s.TogglesInactiveNulls, PerfPatches.TotalTogglesPurged);
-            sb.AppendFormat("PrefabCach: VFX={0} Proj={1} Trap={2} LoadedAssets={3} | Cleared: {4}\n",
-                s.EffectsCache, s.ProjCache, s.TrapCache, s.LoadedAssetsCache, PerfPatches.TotalPrefabsCleared);
+            sb.AppendFormat("Caches    : VFX={0} Proj={1} Trap={2} Assets={3} Glos={4} | EvPrg={5} ClothSkp={6}\n",
+                s.EffectsCache, s.ProjCache, s.TrapCache, s.LoadedAssetsCache, s.GlossaryCache,
+                PerfPatches.TotalEventsPurged, HotPathPatches.TotalClothFramesSkipped);
             sb.AppendFormat("OnyxUpdate: {0} | LateUpd: {1} | Top: {2}\n",
                 s.OnyxUpdateCount, s.OnyxLateUpdateCount, s.TopOnyxUpdateTypes);
             sb.AppendFormat("World/UI  : Factions={0} AI={1} Movers={2} Proj={3} UILabels={4}\n",
                 s.Factions, s.AiControllers, s.Movers, s.Projectiles, s.UiLabels);
-            sb.AppendFormat("Patches   : Abil={0} Atk={1} Tog={2} NoCacheScene={3} PrefabClr={4} SceneGC={5}\n",
-                Plugin.FixAbilityManagerLeak.Value ? "ON" : "OFF",
-                Plugin.FixAttackManagerLeak.Value ? "ON" : "OFF",
-                Plugin.FixConditionalToggleLeak.Value ? "ON" : "OFF",
-                Plugin.DisableVisitedScenesInMemory.Value ? "ON" : "OFF",
-                Plugin.ClearPrefabCachesOnSceneLoad.Value ? "ON" : "OFF",
-                Plugin.ForceGcOnSceneTransition.Value ? "ON" : "OFF");
-            sb.AppendFormat("[{0}] HUD | [{1}] Manual Purge + GC | [{2}] Rings: {3}",
-                Plugin.ToggleOverlayKey.Value, Plugin.ManualCleanupKey.Value, Plugin.ToggleSelectionCirclesKey.Value,
-                Plugin.HideSelectionCircles.Value ? "Hidden" : "Default");
+            if (OnyxProfiler.Enabled)
+            {
+                if (_hasCpuProfile)
+                {
+                    sb.AppendFormat("CPU Prof  : Onyx={0:0.00} ms/f (Upd:{1:0.00} Late:{2:0.00})\n",
+                        _cpuUpdMs + _cpuLateMs, _cpuUpdMs, _cpuLateMs);
+                    if (_cpuTopLine1.Length > 0) sb.Append("  Top1-3  : ").Append(_cpuTopLine1).Append('\n');
+                    if (_cpuTopLine2.Length > 0) sb.Append("  Top4-5  : ").Append(_cpuTopLine2).Append('\n');
+                }
+                else
+                {
+                    sb.AppendLine("CPU Prof  : Sampling...");
+                }
+                _hudRect.height = 445f;
+            }
+            else
+            {
+                _hudRect.height = 375f;
+            }
+            sb.AppendFormat("HotPaths  : Cloth={0} Items={1} Attacks={2} AllEvents={3} GlosTrim={4}\n",
+                Plugin.OptimizeVerletCloth.Value ? "ON" : "OFF",
+                Plugin.OptimizeItemManager.Value ? "ON" : "OFF",
+                Plugin.OptimizeAttackManager.Value ? "ON" : "OFF",
+                Plugin.CleanAllStaticOnyxEvents.Value ? "ON" : "OFF",
+                Plugin.TrimGlossaryCache.Value ? "ON" : "OFF");
+            sb.AppendFormat("[{0}] CPU Prof:{1} | [{2}] HUD | [{3}] Purge+GC | [{4}] Rings:{5}",
+                Plugin.ToggleProfilerKey.Value, OnyxProfiler.Enabled ? "ON" : "OFF",
+                Plugin.ToggleOverlayKey.Value, Plugin.ManualCleanupKey.Value,
+                Plugin.ToggleSelectionCirclesKey.Value, Plugin.HideSelectionCircles.Value ? "Hidden" : "Default");
 
             _hudText = sb.ToString();
         }

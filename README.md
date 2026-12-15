@@ -8,9 +8,10 @@ A **BepInEx 5 / Harmony** mod created to diagnose and fix progressive FPS degrad
 3. To remove only the plugin, delete `BepInEx\plugins\PoE2PerfFix.dll`. `uninstall.bat` removes the entire BepInEx folder (including other plugins and logs) and restores the boot configuration backup.
 
 ## In-Game Hotkeys
-- **`F9`**: Show or hide the real-time telemetry HUD.
+- **`F7`**: Toggle the live per-type CPU profiler (`OnyxProfiler`). Zero overhead when off; when enabled, times each `OnyxBehavior` type bucket in `Update()` and `LateUpdate()` and shows the Top 5 `ms/frame` consumers inside the `F9` HUD (auto-opens the HUD when turned on). Configurable via `ToggleProfilerKey` and `EnableCpuProfiler` in `[Telemetry]`.
+- **`F9`**: Show or hide the real-time telemetry HUD (now also showing managed allocation rate `Alloc: MB/s`, `Glossary` cache size, active attacks/armed consumables, and skipped cloth frames).
 - **`F11`**: Hide or restore the ground rings of all active party members and companions (including unselected party members, animal companions, and party summons — whether all or only one character is selected), even with the HUD off. Hostile or charmed/dominated units, targeting, engagement, and flanking indicators remain controlled by the game. The preference persists between sessions. To change the hotkey, edit `ToggleSelectionCirclesKey` in `[Immersion]` in `BepInEx\config\com.poe2.perffix.cfg`. `HideSelectionCircles` defaults to `false`.
-- **`F10`**: Request a cleanup. The mod waits for `Resources.UnloadUnusedAssets()` to finish, runs one managed collection and prunes dead references. Requests during loading or another cleanup are ignored. Manual cleanup always prunes abilities, attacks and destroyed toggles; the Onyx, UI and prefab settings still apply.
+- **`F10`**: Request a cleanup. The mod waits for `Resources.UnloadUnusedAssets()` to finish, runs one managed collection and prunes dead references. Requests during loading or another cleanup are ignored. Manual cleanup always prunes abilities, attacks, consumables, fading effects, and destroyed toggles; the Onyx, static event, glossary, UI and prefab settings still apply.
 
 ## Flickering or unresponsive menus with a joystick connected
 
@@ -52,6 +53,11 @@ After the first launch of the game, you can enable or disable each patch individ
 - `ClearPrefabCachesOnSceneLoad` (`true`): Clears `m_effectsPrefabCache`, `m_projectilePrefabCache`, and `m_trapPrefabCache` when changing maps so `Resources.UnloadUnusedAssets()` can release unused prefabs/textures.
 - `ForceGcOnSceneTransition` (`true`): Runs `GC.Collect()` after map transitions complete.
 - `FixUIEventLeaks` (`true`): Cleans up orphaned delegates in static UI events and unsubscribes `UIAbilityBar` from `TacticalModeManager.OnTurnStart` in `OnyxDestroy`.
+- `CleanAllStaticOnyxEvents` (`true`): Automatically discovers all static `BaseOnyxEvent<T>` fields across `Assembly-CSharp` and removes destroyed `UnityEngine.Object` delegate targets on scene transitions and `F10` cleanup (without touching events currently firing).
+- `TrimGlossaryCache` (`true`): Clears the unbounded `Glossary.s_cachedResults` dictionary on scene transitions when it exceeds 1,500 entries (and on `F10` cleanup).
+- `OptimizeVerletCloth` (`true`): Skips `Game.VerletCloth` CPU physics and mesh vertex/normal/bounds re-uploads when off-screen or while the game is paused, while keeping Inventory/Character Creation paperdoll capes active.
+- `OptimizeItemManager` (`true`): Tracks only consumables with an active pickpocket trigger timer instead of scanning ~1,000+ `WeakReference` entries every frame, preserves the exact `WorldTime` low-frequency update schedule, and purges dead consumable `WeakReference`s.
+- `OptimizeAttackManager` (`true`): Tracks only active attacks (`Entered` / `Independent`) instead of scanning ~1,000+ idle attack `WeakReference` entries every frame.
 - `FixInventoryFlicker` (`true`): Uses the game's single-sample/FXAA path for the inventory model, matches preview buffers to the output size, and keeps the displayed character's skinned meshes updating. World MSAA is independent.
 - `FixShipDuelBearing` (`true`): Handles missing controller elements on the PC naval combat dial. Animates turns from the live bearings and sailing from the distance each ship actually moved, using unscaled time.
 - `FixInactivePartyXp` (`true`): Fixes the vanilla bug in `PartyManager.AssignXPToInactiveParty` where the `xp` parameter is overwritten inside the loop (causing inactive companions to receive compounding reductions of 90%, 81%, 72.9%, ... instead of the same percentage). Uses the game's live `StoredExperiencePercent` and `StoredExperienceHigherLevelPercent` values.

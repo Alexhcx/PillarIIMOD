@@ -13,16 +13,18 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.4.2";
+        public const string PluginVersion = "1.5.0";
 
         internal static ManualLogSource Log;
 
         // Telemetry Config
         internal static ConfigEntry<bool> EnableOverlay;
+        internal static ConfigEntry<bool> EnableCpuProfiler;
         internal static ConfigEntry<bool> EnableCsvLogging;
         internal static ConfigEntry<float> CsvIntervalSeconds;
         internal static ConfigEntry<int> CsvMaxSizeMB;
         internal static ConfigEntry<ControllerMode> Controllers;
+        internal static ConfigEntry<KeyCode> ToggleProfilerKey;
         internal static ConfigEntry<KeyCode> ToggleOverlayKey;
         internal static ConfigEntry<KeyCode> ManualCleanupKey;
         internal static ConfigEntry<KeyCode> ToggleSelectionCirclesKey;
@@ -37,6 +39,11 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> ClearPrefabCachesOnSceneLoad;
         internal static ConfigEntry<bool> ForceGcOnSceneTransition;
         internal static ConfigEntry<bool> FixUIEventLeaks;
+        internal static ConfigEntry<bool> CleanAllStaticOnyxEvents;
+        internal static ConfigEntry<bool> TrimGlossaryCache;
+        internal static ConfigEntry<bool> OptimizeVerletCloth;
+        internal static ConfigEntry<bool> OptimizeItemManager;
+        internal static ConfigEntry<bool> OptimizeAttackManager;
         internal static ConfigEntry<bool> FixInventoryFlicker;
         internal static ConfigEntry<bool> FixShipDuelBearing;
         internal static ConfigEntry<bool> FixInactivePartyXp;
@@ -50,6 +57,8 @@ namespace PoE2PerfFix
 
             EnableOverlay = Config.Bind("Telemetry", "EnableOverlay", true,
                 "Show live on-screen performance & leak telemetry HUD on startup (toggle anytime with ToggleOverlayKey).");
+            EnableCpuProfiler = Config.Bind("Telemetry", "EnableCpuProfiler", false,
+                "Enable per-type OnyxBehavior CPU timing in the F9 HUD on startup (zero overhead when off; toggle anytime with ToggleProfilerKey).");
             EnableCsvLogging = Config.Bind("Telemetry", "EnableCsvLogging", true,
                 "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry_v2.csv.");
             CsvIntervalSeconds = Config.Bind("Telemetry", "CsvIntervalSeconds", 10.0f,
@@ -61,6 +70,8 @@ namespace PoE2PerfFix
                 "All = game default. GamepadsOnly = require XInput activity to enter gamepad mode " +
                 "(helps with menu flicker from flight sticks and wheels). None = keyboard and mouse only. " +
                 "After editing this file, switch back to the game to apply.");
+            ToggleProfilerKey = Config.Bind("Telemetry", "ToggleProfilerKey", KeyCode.F7,
+                "Hotkey to toggle the live per-type CPU profiler (displays Top 5 ms/frame consumers in the HUD).");
             ToggleOverlayKey = Config.Bind("Telemetry", "ToggleOverlayKey", KeyCode.F9,
                 "Hotkey to toggle the telemetry HUD overlay.");
             ManualCleanupKey = Config.Bind("Telemetry", "ManualCleanupKey", KeyCode.F10,
@@ -86,6 +97,16 @@ namespace PoE2PerfFix
                 "Runs GC.Collect() after level load finalization to reclaim dead scene objects instead of only doing so at Main Menu.");
             FixUIEventLeaks = Config.Bind("Patches", "FixUIEventLeaks", true,
                 "Cleans destroyed delegate targets from static UI events and unsubscribes UIAbilityBar from TacticalModeManager.OnTurnStart on destroy.");
+            CleanAllStaticOnyxEvents = Config.Bind("Patches", "CleanAllStaticOnyxEvents", true,
+                "Automatically discovers all static BaseOnyxEvent<T> fields and cleans destroyed UnityEngine.Object delegate targets on scene transitions and manual cleanup.");
+            TrimGlossaryCache = Config.Bind("Patches", "TrimGlossaryCache", true,
+                "Clears Glossary.s_cachedResults on scene transitions when it exceeds 1500 entries (and on F10 cleanup) to prevent unbounded string retention.");
+            OptimizeVerletCloth = Config.Bind("Patches", "OptimizeVerletCloth", true,
+                "Skips Game.VerletCloth simulation and mesh re-uploads when off-screen or while the game is paused (keeping Inventory/Character Creation paperdoll cloth active).");
+            OptimizeItemManager = Config.Bind("Patches", "OptimizeItemManager", true,
+                "Tracks only consumables with an active pickpocket trigger timer instead of scanning ~1000+ WeakReferences every frame, preserves WorldTime low-frequency updates, and purges dead consumable WeakReferences.");
+            OptimizeAttackManager = Config.Bind("Patches", "OptimizeAttackManager", true,
+                "Tracks only active attacks (Entered/Independent) instead of scanning ~1000+ idle attack WeakReferences every frame.");
             FixInventoryFlicker = Config.Bind("Patches", "FixInventoryFlicker", true,
                 "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
             FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
@@ -97,6 +118,8 @@ namespace PoE2PerfFix
             {
                 _harmony = new Harmony(PluginGuid);
                 PerfPatches.ApplyAll(_harmony);
+                HotPathPatches.ApplyAll(_harmony);
+                OnyxProfiler.Apply(_harmony);
                 VisualFixes.Apply(_harmony);
                 InputFilter.Apply(_harmony);
                 InactivePartyXpFix.Apply(_harmony);
@@ -121,9 +144,9 @@ namespace PoE2PerfFix
 
             MonoGcNative.GcSnapshot gc = MonoGcNative.Capture();
             Log.LogInfo(string.Format(
-                "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.0}ms), Heap={3:0.0}MB",
+                "[PoE2PerfFix] v{0} loaded. Mono GC Incremental={1} (TimeSlice={2:0.0}ms), Heap={3:0.0}MB, StaticOnyxEvents={4}",
                 PluginVersion, gc.NativeAvailable ? gc.IsIncremental.ToString() : "unknown",
-                gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0)));
+                gc.TimeSliceMs, gc.HeapBytes / (1024.0 * 1024.0), GameReflector.StaticOnyxEvents.Length));
         }
 
         // BepInEx 5 does not watch .cfg files. Reload on focus rather than

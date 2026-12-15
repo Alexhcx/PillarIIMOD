@@ -14,11 +14,17 @@ namespace PoE2PerfFix
     {
         public static long TotalAbilitiesPurged;
         public static long TotalAttacksPurged;
+        public static long TotalConsumablesPurged;
         public static long TotalOnyxPurged;
         public static long TotalTogglesPurged;
         public static long TotalPrefabsCleared;
+        public static long TotalEventsPurged;
+        public static long TotalGlossaryCleared;
+        public static long TotalFadingPurged;
         public static long TotalSceneCleanups;
         public static long TotalManualCleanups;
+
+        public const int GlossaryCacheTrimThreshold = 1500;
 
         private static int _lastManagerGc = -1;
         private static int _lastOnyxGc = -1;
@@ -129,6 +135,8 @@ namespace PoE2PerfFix
                 TotalAbilitiesPurged += WeakRegistry.Purge(GameReflector.GetAbilitiesList());
             if (manual || Plugin.FixAttackManagerLeak.Value)
                 TotalAttacksPurged += WeakRegistry.Purge(GameReflector.GetAttacksList());
+            if (manual || Plugin.OptimizeItemManager.Value)
+                TotalConsumablesPurged += WeakRegistry.Purge(GameReflector.GetConsumablesList());
             _lastManagerGc = gc;
         }
 
@@ -202,6 +210,83 @@ namespace PoE2PerfFix
             catch { }
         }
 
+        public static int CleanAllStaticOnyxEvents()
+        {
+            GameReflector.StaticOnyxEventAccessor[] accessors = GameReflector.StaticOnyxEvents;
+            if (accessors == null || accessors.Length == 0) return 0;
+
+            int purged = 0;
+            for (int i = 0; i < accessors.Length; i++)
+            {
+                GameReflector.StaticOnyxEventAccessor acc = accessors[i];
+                try
+                {
+                    object ev = acc.EventField.GetValue(null);
+                    if (ev == null) continue;
+                    if (acc.IsTriggeringField != null && (bool)acc.IsTriggeringField.GetValue(ev))
+                        continue;
+
+                    IEnumerable delegates = acc.DelegatesField.GetValue(ev) as IEnumerable;
+                    if (delegates == null) continue;
+
+                    int deadInEvent = 0;
+                    foreach (object item in delegates)
+                    {
+                        Delegate del = item as Delegate;
+                        if (del == null)
+                        {
+                            deadInEvent++;
+                            continue;
+                        }
+                        UnityEngine.Object target = del.Target as UnityEngine.Object;
+                        if (!ReferenceEquals(del.Target, null) && del.Target is UnityEngine.Object && target == null)
+                            deadInEvent++;
+                    }
+
+                    if (deadInEvent > 0)
+                    {
+                        acc.CleanMethod.Invoke(ev, null);
+                        purged += deadInEvent;
+                    }
+                }
+                catch { }
+            }
+
+            TotalEventsPurged += purged;
+            return purged;
+        }
+
+        public static int TrimGlossaryCache(bool forceClear)
+        {
+            if (GameReflector.FieldGlossaryCachedResults == null) return 0;
+            try
+            {
+                IDictionary dict = GameReflector.FieldGlossaryCachedResults.GetValue(null) as IDictionary;
+                if (dict != null && dict.Count > 0 && (forceClear || dict.Count > GlossaryCacheTrimThreshold))
+                {
+                    int c = dict.Count;
+                    dict.Clear();
+                    TotalGlossaryCleared += c;
+                    return c;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        public static int PurgeFadingEffects()
+        {
+            if (GameReflector.FieldFadingEffects == null) return 0;
+            try
+            {
+                IList list = GameReflector.FieldFadingEffects.GetValue(null) as IList;
+                int removed = PurgeNullUnityObjects(list);
+                TotalFadingPurged += removed;
+                return removed;
+            }
+            catch { return 0; }
+        }
+
         private static void TryCleanOnyxEvent(FieldInfo staticEventField)
         {
             if (staticEventField == null) return;
@@ -224,14 +309,21 @@ namespace PoE2PerfFix
                 if (TelemetryMonitor.Instance != null)
                     TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_BEGIN");
                 int pf = Plugin.ClearPrefabCachesOnSceneLoad.Value ? ClearResourcePrefabCaches() : 0;
-                if (Plugin.FixUIEventLeaks.Value) CleanStaticUIEventDeadTargets();
+                int gl = Plugin.TrimGlossaryCache.Value ? TrimGlossaryCache(true) : 0;
+                int ev = 0;
+                if (Plugin.CleanAllStaticOnyxEvents.Value)
+                    ev = CleanAllStaticOnyxEvents();
+                else if (Plugin.FixUIEventLeaks.Value)
+                    CleanStaticUIEventDeadTargets();
+                int fd = PurgeFadingEffects();
+                HotPathPatches.OnSceneTransition();
 
                 // Unloading is asynchronous. Only inspect weak targets after it finishes.
                 yield return Resources.UnloadUnusedAssets();
                 if (GameReflector.IsLoading()) yield break;
                 GC.Collect();
                 int gc = GC.CollectionCount(0);
-                long ab = TotalAbilitiesPurged, at = TotalAttacksPurged, onyx = TotalOnyxPurged;
+                long ab = TotalAbilitiesPurged, at = TotalAttacksPurged, cs = TotalConsumablesPurged, onyx = TotalOnyxPurged;
                 PurgeManagers(gc, true);
                 PurgeOnyxRegistry(gc);
                 int tg = PurgeConditionalToggleNulls();
@@ -240,8 +332,8 @@ namespace PoE2PerfFix
 
                 TotalManualCleanups++;
                 Plugin.Log.LogInfo(string.Format(
-                    "[PoE2PerfFix] Manual cleanup complete: abilities={0}, attacks={1}, toggles={2}, prefabs={3}, onyx={4}",
-                    TotalAbilitiesPurged - ab, TotalAttacksPurged - at, tg, pf, TotalOnyxPurged - onyx));
+                    "[PoE2PerfFix] Manual cleanup complete: abilities={0}, attacks={1}, consumables={2}, toggles={3}, prefabs={4}, onyx={5}, events={6}, glossary={7}, fading={8}",
+                    TotalAbilitiesPurged - ab, TotalAttacksPurged - at, TotalConsumablesPurged - cs, tg, pf, TotalOnyxPurged - onyx, ev, gl, fd));
                 if (TelemetryMonitor.Instance != null)
                     TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_PURGE");
             }
@@ -305,8 +397,14 @@ namespace PoE2PerfFix
         private static void GameState_FinalizeLevelLoad_Postfix()
         {
             // The old scene's Unity objects are now destroyed, unlike at switch start.
-            if (Plugin.FixUIEventLeaks.Value)
+            HotPathPatches.OnSceneTransition();
+            if (Plugin.CleanAllStaticOnyxEvents.Value)
+                CleanAllStaticOnyxEvents();
+            else if (Plugin.FixUIEventLeaks.Value)
                 CleanStaticUIEventDeadTargets();
+            if (Plugin.TrimGlossaryCache.Value)
+                TrimGlossaryCache(false);
+            PurgeFadingEffects();
             if (Plugin.FixConditionalToggleLeak.Value)
                 PurgeConditionalToggleNulls();
 

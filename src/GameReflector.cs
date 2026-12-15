@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using UnityEngine;
 
 namespace PoE2PerfFix
@@ -84,6 +85,19 @@ namespace PoE2PerfFix
         public static MethodInfo MethodAbilityBarOnTurnStart;
         public static Type TypeTacticalModeManager;
         public static FieldInfo FieldTacticalOnTurnStart;
+
+        // Tier 3 Leak Targets (all static BaseOnyxEvent<T>, Glossary cache, fading effects)
+        public sealed class StaticOnyxEventAccessor
+        {
+            public FieldInfo EventField;
+            public FieldInfo DelegatesField;
+            public FieldInfo IsTriggeringField;
+            public MethodInfo CleanMethod;
+        }
+
+        public static StaticOnyxEventAccessor[] StaticOnyxEvents = new StaticOnyxEventAccessor[0];
+        public static FieldInfo FieldGlossaryCachedResults;
+        public static FieldInfo FieldFadingEffects;
 
         public static bool Initialized { get; private set; }
 
@@ -168,7 +182,82 @@ namespace PoE2PerfFix
             TypeTacticalModeManager = FindType("Game.TacticalModeManager");
             FieldTacticalOnTurnStart = GetField(TypeTacticalModeManager, "OnTurnStart", AnyStatic);
 
+            FieldGlossaryCachedResults = GetField(FindType("Game.Glossary"), "s_cachedResults", AnyStatic);
+            FieldFadingEffects = GetField(FindType("Game.GameUtilities"), "s_fadingEffects", AnyStatic);
+            DiscoverStaticOnyxEvents();
+
             Initialized = true;
+        }
+
+        private static void DiscoverStaticOnyxEvents()
+        {
+            Type baseEventDef = FindType("Onyx.BaseOnyxEvent`1");
+            if (baseEventDef == null || GameAssembly == null) return;
+
+            List<StaticOnyxEventAccessor> found = new List<StaticOnyxEventAccessor>(80);
+            Type[] allTypes;
+            try
+            {
+                allTypes = GameAssembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                allTypes = ex.Types;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (allTypes == null) return;
+            for (int i = 0; i < allTypes.Length; i++)
+            {
+                Type t = allTypes[i];
+                if (t == null || t.ContainsGenericParameters) continue;
+
+                FieldInfo[] fields;
+                try
+                {
+                    fields = t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < fields.Length; j++)
+                {
+                    FieldInfo f = fields[j];
+                    Type baseMatch = FindGenericBase(f.FieldType, baseEventDef);
+                    if (baseMatch == null) continue;
+
+                    FieldInfo delField = baseMatch.GetField("m_delegates", AnyInstance);
+                    FieldInfo trigField = baseMatch.GetField("m_isTriggering", AnyInstance);
+                    MethodInfo cleanMethod = baseMatch.GetMethod("CleanMissingTargets", AnyInstance);
+                    if (delField == null || cleanMethod == null) continue;
+
+                    StaticOnyxEventAccessor acc = new StaticOnyxEventAccessor();
+                    acc.EventField = f;
+                    acc.DelegatesField = delField;
+                    acc.IsTriggeringField = trigField;
+                    acc.CleanMethod = cleanMethod;
+                    found.Add(acc);
+                }
+            }
+
+            StaticOnyxEvents = found.ToArray();
+        }
+
+        private static Type FindGenericBase(Type candidate, Type openGenericBase)
+        {
+            Type cur = candidate;
+            while (cur != null && cur != typeof(object))
+            {
+                if (cur.IsGenericType && cur.GetGenericTypeDefinition() == openGenericBase)
+                    return cur;
+                cur = cur.BaseType;
+            }
+            return null;
         }
 
         private static Type FindType(string fullName)
@@ -190,6 +279,35 @@ namespace PoE2PerfFix
         private static MethodInfo GetMethod(Type t, string name, BindingFlags flags)
         {
             return t != null ? t.GetMethod(name, flags) : null;
+        }
+
+        public static Func<TOwner, TField> CreateFieldGetter<TOwner, TField>(string fieldName)
+        {
+            FieldInfo fi = typeof(TOwner).GetField(fieldName, AnyInstance);
+            if (fi == null || fi.FieldType != typeof(TField)) return null;
+            DynamicMethod dm = new DynamicMethod(
+                "get_" + typeof(TOwner).Name + "_" + fieldName,
+                typeof(TField), new Type[] { typeof(TOwner) }, typeof(TOwner), true);
+            ILGenerator il = dm.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldfld, fi);
+            il.Emit(OpCodes.Ret);
+            return (Func<TOwner, TField>)dm.CreateDelegate(typeof(Func<TOwner, TField>));
+        }
+
+        public static Action<TOwner, TField> CreateFieldSetter<TOwner, TField>(string fieldName)
+        {
+            FieldInfo fi = typeof(TOwner).GetField(fieldName, AnyInstance);
+            if (fi == null || fi.FieldType != typeof(TField)) return null;
+            DynamicMethod dm = new DynamicMethod(
+                "set_" + typeof(TOwner).Name + "_" + fieldName,
+                null, new Type[] { typeof(TOwner), typeof(TField) }, typeof(TOwner), true);
+            ILGenerator il = dm.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Stfld, fi);
+            il.Emit(OpCodes.Ret);
+            return (Action<TOwner, TField>)dm.CreateDelegate(typeof(Action<TOwner, TField>));
         }
 
         public static List<WeakReference> GetAbilitiesList()
