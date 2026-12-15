@@ -54,6 +54,7 @@ After the first launch of the game, you can enable or disable each patch individ
 - `FixUIEventLeaks` (`true`): Cleans up orphaned delegates in static UI events and unsubscribes `UIAbilityBar` from `TacticalModeManager.OnTurnStart` in `OnyxDestroy`.
 - `FixInventoryFlicker` (`true`): Uses the game's single-sample/FXAA path for the inventory model, matches preview buffers to the output size, and keeps the displayed character's skinned meshes updating. World MSAA is independent.
 - `FixShipDuelBearing` (`true`): Handles missing controller elements on the PC naval combat dial. Animates turns from the live bearings and sailing from the distance each ship actually moved, using unscaled time.
+- `FixInactivePartyXp` (`true`): Fixes the vanilla bug in `PartyManager.AssignXPToInactiveParty` where the `xp` parameter is overwritten inside the loop (causing inactive companions to receive compounding reductions of 90%, 81%, 72.9%, ... instead of the same percentage). Uses the game's live `StoredExperiencePercent` and `StoredExperienceHigherLevelPercent` values.
 
 ## Checking the visual fixes
 

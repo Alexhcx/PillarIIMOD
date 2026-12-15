@@ -13,6 +13,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   /r:"%BEPCORE%\BepInEx.dll" ^
   /r:"%BEPCORE%\0Harmony.dll" ^
   /r:"%UNITYREF%\Assembly-CSharp.dll" ^
+  /r:"%UNITYREF%\OEIFormats.dll" ^
   /r:"%UNITYREF%\UnityEngine.dll" ^
   /r:"%UNITYREF%\UnityEngine.CoreModule.dll" ^
   /r:"%UNITYREF%\UnityEngine.IMGUIModule.dll" ^
@@ -25,6 +26,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   "%ROOT%src\SelectionCircleToggle.cs" ^
   "%ROOT%src\VisualFixes.cs" ^
   "%ROOT%src\InputFilter.cs" ^
+  "%ROOT%src\InactivePartyXpFix.cs" ^
   "%ROOT%src\TelemetryCsv.cs" ^
   "%ROOT%src\TelemetryMonitor.cs" ^
   "%ROOT%src\Plugin.cs"

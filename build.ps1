@@ -31,6 +31,7 @@ $srcFiles = @(
     (Join-Path $root "src\SelectionCircleToggle.cs"),
     (Join-Path $root "src\VisualFixes.cs"),
     (Join-Path $root "src\InputFilter.cs"),
+    (Join-Path $root "src\InactivePartyXpFix.cs"),
     (Join-Path $root "src\TelemetryCsv.cs"),
     (Join-Path $root "src\TelemetryMonitor.cs"),
     (Join-Path $root "src\Plugin.cs")
@@ -45,6 +46,7 @@ $argsList = @(
     "/r:$bepCore\BepInEx.dll",
     "/r:$bepCore\0Harmony.dll",
     "/r:$UnityRefDir\Assembly-CSharp.dll",
+    "/r:$UnityRefDir\OEIFormats.dll",
     "/r:$UnityRefDir\UnityEngine.dll",
     "/r:$UnityRefDir\UnityEngine.CoreModule.dll",
     "/r:$UnityRefDir\UnityEngine.IMGUIModule.dll",

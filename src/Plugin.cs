@@ -13,7 +13,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.4.1";
+        public const string PluginVersion = "1.4.2";
 
         internal static ManualLogSource Log;
 
@@ -39,6 +39,7 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> FixUIEventLeaks;
         internal static ConfigEntry<bool> FixInventoryFlicker;
         internal static ConfigEntry<bool> FixShipDuelBearing;
+        internal static ConfigEntry<bool> FixInactivePartyXp;
 
         private Harmony _harmony;
         private DateTime _configWriteTime;
@@ -89,6 +90,8 @@ namespace PoE2PerfFix
                 "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
             FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
                 "Fix naval dial initialization and animate turns and sailing using live duel results. Restart to apply.");
+            FixInactivePartyXp = Config.Bind("Patches", "FixInactivePartyXp", true,
+                "Fix vanilla bug where inactive companions receive compounding reduced XP (90%, 81%, 72.9%...) so every inactive companion receives the same configured percentage.");
 
             try
             {
@@ -96,6 +99,7 @@ namespace PoE2PerfFix
                 PerfPatches.ApplyAll(_harmony);
                 VisualFixes.Apply(_harmony);
                 InputFilter.Apply(_harmony);
+                InactivePartyXpFix.Apply(_harmony);
             }
             catch (Exception ex)
             {
