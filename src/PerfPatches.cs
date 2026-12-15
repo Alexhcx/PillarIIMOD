@@ -317,6 +317,7 @@ namespace PoE2PerfFix
                     CleanStaticUIEventDeadTargets();
                 int fd = PurgeFadingEffects();
                 HotPathPatches.OnSceneTransition();
+                UiAndAbilityPatches.OnSceneTransition();
 
                 // Unloading is asynchronous. Only inspect weak targets after it finishes.
                 yield return Resources.UnloadUnusedAssets();
@@ -398,6 +399,7 @@ namespace PoE2PerfFix
         {
             // The old scene's Unity objects are now destroyed, unlike at switch start.
             HotPathPatches.OnSceneTransition();
+            UiAndAbilityPatches.OnSceneTransition();
             if (Plugin.CleanAllStaticOnyxEvents.Value)
                 CleanAllStaticOnyxEvents();
             else if (Plugin.FixUIEventLeaks.Value)

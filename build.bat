@@ -24,6 +24,7 @@ if not exist "%ROOT%dist" mkdir "%ROOT%dist"
   "%ROOT%src\WeakRegistry.cs" ^
   "%ROOT%src\PerfPatches.cs" ^
   "%ROOT%src\HotPathPatches.cs" ^
+  "%ROOT%src\UiAndAbilityPatches.cs" ^
   "%ROOT%src\OnyxProfiler.cs" ^
   "%ROOT%src\SelectionCircleToggle.cs" ^
   "%ROOT%src\VisualFixes.cs" ^

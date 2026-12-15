@@ -60,10 +60,10 @@ static class PackAHarness
         Assembly gameAsm = Assembly.LoadFrom(System.IO.Path.Combine(managedDir, "Assembly-CSharp.dll"));
         Assembly pluginAsm = Assembly.LoadFrom(pluginPath);
 
-        // 1. Version check
+        // 1. Version check (>= 1.5.0)
         Type tPlugin = pluginAsm.GetType("PoE2PerfFix.Plugin", true);
         string ver = (string)tPlugin.GetField("PluginVersion", BindingFlags.Public | BindingFlags.Static).GetValue(null);
-        Assert(ver == "1.5.0", "Expected PluginVersion 1.5.0, got " + ver);
+        Assert(new Version(ver) >= new Version(1, 5, 0), "Expected PluginVersion >= 1.5.0, got " + ver);
 
         // 2. GameReflector.Initialize() + Tier 3 discovery
         Type tRef = pluginAsm.GetType("PoE2PerfFix.GameReflector", true);

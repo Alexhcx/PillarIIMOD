@@ -249,18 +249,25 @@ namespace PoE2PerfFix
                 {
                     sb.AppendLine("CPU Prof  : Sampling...");
                 }
-                _hudRect.height = 445f;
+                _hudRect.height = 465f;
             }
             else
             {
-                _hudRect.height = 375f;
+                _hudRect.height = 395f;
             }
-            sb.AppendFormat("HotPaths  : Cloth={0} Items={1} Attacks={2} AllEvents={3} GlosTrim={4}\n",
+            sb.AppendFormat("Pack A/B  : Cloth={0} Itm={1} Atk={2} Abil={3} UI={4} Log={5}\n",
                 Plugin.OptimizeVerletCloth.Value ? "ON" : "OFF",
                 Plugin.OptimizeItemManager.Value ? "ON" : "OFF",
                 Plugin.OptimizeAttackManager.Value ? "ON" : "OFF",
-                Plugin.CleanAllStaticOnyxEvents.Value ? "ON" : "OFF",
-                Plugin.TrimGlossaryCache.Value ? "ON" : "OFF");
+                Plugin.OptimizeAbilityManager.Value ? "ON" : "OFF",
+                (Plugin.OptimizeStatusEffectUI.Value || Plugin.OptimizePartyPortraitBar.Value || Plugin.OptimizeUIPanelSort.Value) ? "ON" : "OFF",
+                Plugin.OptimizeCombatLogBatching.Value ? "ON" : "OFF");
+            sb.AppendFormat("Skips     : Cloth={0} StatUI={1} Port={2} Log={3} AbilThr={4}\n",
+                HotPathPatches.TotalClothFramesSkipped,
+                UiAndAbilityPatches.TotalStatusLinesSkipped,
+                UiAndAbilityPatches.TotalPortraitRefreshesSkipped,
+                UiAndAbilityPatches.TotalConsoleBatchesSkipped,
+                UiAndAbilityPatches.TotalAbilityTicksThrottled);
             sb.AppendFormat("[{0}] CPU Prof:{1} | [{2}] HUD | [{3}] Purge+GC | [{4}] Rings:{5}",
                 Plugin.ToggleProfilerKey.Value, OnyxProfiler.Enabled ? "ON" : "OFF",
                 Plugin.ToggleOverlayKey.Value, Plugin.ManualCleanupKey.Value,

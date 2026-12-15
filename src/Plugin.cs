@@ -13,7 +13,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.5.0";
+        public const string PluginVersion = "1.6.0";
 
         internal static ManualLogSource Log;
 
@@ -44,6 +44,11 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> OptimizeVerletCloth;
         internal static ConfigEntry<bool> OptimizeItemManager;
         internal static ConfigEntry<bool> OptimizeAttackManager;
+        internal static ConfigEntry<bool> OptimizeAbilityManager;
+        internal static ConfigEntry<bool> OptimizeStatusEffectUI;
+        internal static ConfigEntry<bool> OptimizePartyPortraitBar;
+        internal static ConfigEntry<bool> OptimizeUIPanelSort;
+        internal static ConfigEntry<bool> OptimizeCombatLogBatching;
         internal static ConfigEntry<bool> FixInventoryFlicker;
         internal static ConfigEntry<bool> FixShipDuelBearing;
         internal static ConfigEntry<bool> FixInactivePartyXp;
@@ -107,6 +112,16 @@ namespace PoE2PerfFix
                 "Tracks only consumables with an active pickpocket trigger timer instead of scanning ~1000+ WeakReferences every frame, preserves WorldTime low-frequency updates, and purges dead consumable WeakReferences.");
             OptimizeAttackManager = Config.Bind("Patches", "OptimizeAttackManager", true,
                 "Tracks only active attacks (Entered/Independent) instead of scanning ~1000+ idle attack WeakReferences every frame.");
+            OptimizeAbilityManager = Config.Bind("Patches", "OptimizeAbilityManager", true,
+                "Optimizes AbilityManager.OnyxUpdate with single WeakReference deref, per-frame Owner.activeInHierarchy caching, single Time.deltaTime read, and 15 Hz staggered throttling for idle out-of-combat non-party NPC abilities.");
+            OptimizeStatusEffectUI = Config.Bind("Patches", "OptimizeStatusEffectUI", true,
+                "Skips per-frame LINQ/string/TMPro rebuilds in UIStatusEffectBundleLine.RefreshDynamic when bundle, displayed duration (0.1s), suspended state, and advanced mode are unchanged.");
+            OptimizePartyPortraitBar = Config.Bind("Patches", "OptimizePartyPortraitBar", true,
+                "Skips redundant per-frame SetActive/SetPartyMember/CompressPortraits calls in UIPartyPortraitBar.RefreshPortraits when the active party slots are unchanged.");
+            OptimizeUIPanelSort = Config.Bind("Patches", "OptimizeUIPanelSort", true,
+                "Caches the Comparison<UIWidget> delegate in UIPanel.OnyxLateUpdate to avoid per-sort delegate allocations. Restart to apply.");
+            OptimizeCombatLogBatching = Config.Bind("Patches", "OptimizeCombatLogBatching", true,
+                "Fast-paths Console.ProcessBatched to skip LINQ GroupBy allocations when no batchable combat messages are queued.");
             FixInventoryFlicker = Config.Bind("Patches", "FixInventoryFlicker", true,
                 "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
             FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
@@ -119,6 +134,7 @@ namespace PoE2PerfFix
                 _harmony = new Harmony(PluginGuid);
                 PerfPatches.ApplyAll(_harmony);
                 HotPathPatches.ApplyAll(_harmony);
+                UiAndAbilityPatches.ApplyAll(_harmony);
                 OnyxProfiler.Apply(_harmony);
                 VisualFixes.Apply(_harmony);
                 InputFilter.Apply(_harmony);

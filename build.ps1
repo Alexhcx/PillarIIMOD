@@ -29,6 +29,7 @@ $srcFiles = @(
     (Join-Path $root "src\WeakRegistry.cs"),
     (Join-Path $root "src\PerfPatches.cs"),
     (Join-Path $root "src\HotPathPatches.cs"),
+    (Join-Path $root "src\UiAndAbilityPatches.cs"),
     (Join-Path $root "src\OnyxProfiler.cs"),
     (Join-Path $root "src\SelectionCircleToggle.cs"),
     (Join-Path $root "src\VisualFixes.cs"),
