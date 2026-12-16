@@ -59,10 +59,10 @@ static class PackBHarness
         Assembly gameAsm = Assembly.LoadFrom(System.IO.Path.Combine(managedDir, "Assembly-CSharp.dll"));
         Assembly pluginAsm = Assembly.LoadFrom(pluginPath);
 
-        // 1. Version check
+        // 1. Version check (>= 1.6.0)
         Type tPlugin = pluginAsm.GetType("PoE2PerfFix.Plugin", true);
         string ver = (string)tPlugin.GetField("PluginVersion", BindingFlags.Public | BindingFlags.Static).GetValue(null);
-        Assert(ver == "1.6.0", "Expected PluginVersion 1.6.0, got " + ver);
+        Assert(new Version(ver) >= new Version(1, 6, 0), "Expected PluginVersion >= 1.6.0, got " + ver);
 
         // 2. DynamicMethod getters for all Pack B private fields
         Type tRef = pluginAsm.GetType("PoE2PerfFix.GameReflector", true);
@@ -128,8 +128,45 @@ static class PackBHarness
             "Expected 0 allocations and 1 CachedWidgetComparison load after transpiler, got alloc=" + patchedNewComp + " ldsfld=" + patchedLdsfld);
         Assert(patched.Count == orig.Count - 2, "Expected instruction count reduced by 2");
 
+        // 6. Verify OnyxProfiler.TakeLogSummary (Top8 + WorstBucket single-frame spike)
+        Type tProf = pluginAsm.GetType("PoE2PerfFix.OnyxProfiler", true);
+        tProf.GetProperty("Ready", BindingFlags.Public | BindingFlags.Static).SetValue(null, true, null);
+        MethodInfo getOrCreate = tProf.GetMethod("GetOrCreateBucket", BindingFlags.NonPublic | BindingFlags.Static);
+        object updMap = tProf.GetField("_updateStats", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        long oneMs = System.Diagnostics.Stopwatch.Frequency / 1000L;
+        object b1 = getOrCreate.Invoke(null, new object[] { updMap, typeof(AIController), false });
+        b1.GetType().GetField("LogTicks").SetValue(b1, 20L * oneMs);
+        b1.GetType().GetField("LogMaxCallTicks").SetValue(b1, 3L * oneMs);
+        b1.GetType().GetField("LogInstanceCalls").SetValue(b1, 1000L);
+        object b2 = getOrCreate.Invoke(null, new object[] { updMap, typeof(VerletCloth), false });
+        b2.GetType().GetField("LogTicks").SetValue(b2, 10L * oneMs);
+        b2.GetType().GetField("LogMaxCallTicks").SetValue(b2, 42L * oneMs);
+        b2.GetType().GetField("LogInstanceCalls").SetValue(b2, 120L);
+        tProf.GetField("_logTotalUpdateTicks", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, 30L * oneMs);
+        tProf.GetField("_logMaxUpdateFrameTicks", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, 45L * oneMs);
+        tProf.GetField("_logUpdateFrames", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, 10);
+
+        MethodInfo takeLog = tProf.GetMethod("TakeLogSummary", BindingFlags.Public | BindingFlags.Static);
+        object[] logArgs = new object[] { "" };
+        bool logOk = (bool)takeLog.Invoke(null, logArgs);
+        string logStr = (string)logArgs[0];
+        Assert(logOk, "TakeLogSummary should return true");
+        Assert(logStr.Contains("WorstCall=VerletCloth[U] 42.00ms"), "Expected VerletCloth as WorstCall, got: " + logStr);
+        Assert(logStr.Contains("AIController[U]=2.00ms"), "Expected AIController avg 2.00ms, got: " + logStr);
+        System.Console.WriteLine("LogSummary: " + logStr);
+
+        // 7. Verify v1.7.0 TownieScheduleManager.ClearTownies fix targets & prefab cache cap helpers
+        Assert(new Version(ver) >= new Version(1, 7, 0), "Expected PluginVersion >= 1.7.0, got " + ver);
+        Assert(createGetter.MakeGenericMethod(typeof(TownieScheduleManager), typeof(List<AIController>))
+            .Invoke(null, new object[] { "m_activeTownies" }) != null, "TownieScheduleManager.m_activeTownies getter failed");
+        Assert(typeof(TownieScheduleManager).GetMethod("ClearTownies", anyInst) != null, "TownieScheduleManager.ClearTownies missing");
+        Assert(typeof(TownieScheduleManager).GetMethod("DeactivateTownie", anyInst) != null, "TownieScheduleManager.DeactivateTownie missing");
+        Type tPerf = pluginAsm.GetType("PoE2PerfFix.PerfPatches", true);
+        Assert(tPerf.GetMethod("GetPrefabCacheTotalCount", BindingFlags.Public | BindingFlags.Static) != null, "GetPrefabCacheTotalCount missing");
+        Assert(tPerf.GetMethod("ClearResourcePrefabCaches", BindingFlags.Public | BindingFlags.Static) != null, "ClearResourcePrefabCaches missing");
+
         System.Console.WriteLine("UIPanel.OnyxLateUpdate transpiler verified: 1 alloc -> 0 allocs (ldsfld CachedWidgetComparison).");
-        System.Console.WriteLine("PASS: All Pack B checks passed against real Assembly-CSharp.dll and compiled PoE2PerfFix.dll.");
+        System.Console.WriteLine("PASS: All Pack B & v1.7.0 checks passed against real Assembly-CSharp.dll and compiled PoE2PerfFix.dll.");
         return 0;
     }
 }

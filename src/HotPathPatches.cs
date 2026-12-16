@@ -56,6 +56,9 @@ namespace PoE2PerfFix
         private static MethodInfo _methodDelayedDestroy;
         private static bool _attackManagerReady;
 
+        // --- TownieScheduleManager.ClearTownies Fix ---
+        private static Func<TownieScheduleManager, List<AIController>> _getActiveTownies;
+
         public static int ActiveAttackCount { get { return _activeAttacks.Count; } }
         public static int ArmedConsumableCount { get { return _armedConsumables.Count; } }
 
@@ -64,6 +67,7 @@ namespace PoE2PerfFix
             InitVerletCloth(harmony);
             InitItemManager(harmony);
             InitAttackManager(harmony);
+            InitTownieClearFix(harmony);
         }
 
         public static void OnSceneTransition()
@@ -463,6 +467,67 @@ namespace PoE2PerfFix
             }
 
             TotalAttackLoopSkips++;
+            return false;
+        }
+
+        // =====================================================================
+        // 4. Game.TownieScheduleManager.ClearTownies — Fix missing `cleared++`
+        // =====================================================================
+        private static void InitTownieClearFix(Harmony harmony)
+        {
+            try
+            {
+                _getActiveTownies = GameReflector.CreateFieldGetter<TownieScheduleManager, List<AIController>>("m_activeTownies");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[PoE2PerfFix] TownieScheduleManager fix init failed: " + ex.Message);
+                _getActiveTownies = null;
+            }
+
+            if (_getActiveTownies == null) return;
+
+            PerfPatches.TryPatch(
+                harmony,
+                typeof(TownieScheduleManager),
+                "ClearTownies",
+                new HarmonyMethod(typeof(HotPathPatches), "TownieScheduleManager_ClearTownies_Prefix"),
+                null
+            );
+        }
+
+        // Vanilla ClearTownies(int count) initializes `int cleared = 0` and checks `cleared < count`,
+        // but never increments `cleared`, wiping every active townie in the map on any partial reduction.
+        private static bool TownieScheduleManager_ClearTownies_Prefix(TownieScheduleManager __instance, int count)
+        {
+            if (!Plugin.FixTownieClearBug.Value || _getActiveTownies == null || __instance == null)
+                return true;
+
+            if (count <= 0)
+                return false;
+
+            List<AIController> active = _getActiveTownies(__instance);
+            if (active == null || active.Count == 0)
+                return false;
+
+            int cleared = 0;
+            for (int i = active.Count - 1; i >= 0 && cleared < count; i--)
+            {
+                AIController ai = active[i];
+                if (ai == null)
+                {
+                    active.RemoveAt(i);
+                    continue;
+                }
+                GameObject go = ai.gameObject;
+                if (go != null && go.activeInHierarchy)
+                {
+                    AlphaControl.HandleFadeOutBehavior(go, AlphaControl.FadeOutBehavior.Deactivate);
+                    __instance.DeactivateTownie(ai);
+                    cleared++;
+                }
+            }
+
             return false;
         }
     }

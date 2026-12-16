@@ -161,7 +161,6 @@ static class PackAHarness
             object b = getOrCreate.Invoke(null, new object[] { i == 0 ? lateMap : updMap, sampleTypes[i], i == 0 });
             b.GetType().GetField("Ticks").SetValue(b, sampleMs[i] * oneMsTicks * 10);
             b.GetType().GetField("InstanceCalls").SetValue(b, 20L * 10L);
-            b.GetType().GetField("Frames").SetValue(b, 10);
         }
         tProf.GetField("_totalUpdateTicks", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, 16L * oneMsTicks * 10L);
         tProf.GetField("_totalLateTicks", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, 5L * oneMsTicks * 10L);

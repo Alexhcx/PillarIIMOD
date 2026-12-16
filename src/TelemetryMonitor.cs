@@ -23,6 +23,7 @@ namespace PoE2PerfFix
 
         private FrameWindow _hudWindow;
         private FrameWindow _csvWindow;
+        private FrameWindow _profLogWindow;
 
         private struct FrameWindow
         {
@@ -100,6 +101,7 @@ namespace PoE2PerfFix
             float dt = Time.unscaledDeltaTime;
             _hudWindow.Add(dt);
             if (Plugin.EnableCsvLogging.Value) _csvWindow.Add(dt);
+            if (OnyxProfiler.Enabled) _profLogWindow.Add(dt);
 
             if (Input.GetKeyDown(Plugin.ToggleOverlayKey.Value))
             {
@@ -108,7 +110,10 @@ namespace PoE2PerfFix
 
             if (Input.GetKeyDown(Plugin.ToggleProfilerKey.Value))
             {
+                if (OnyxProfiler.Enabled && _profLogWindow.Seconds >= 1f)
+                    FlushProfilerLog("STOP");
                 bool nowOn = OnyxProfiler.Toggle();
+                _profLogWindow = new FrameWindow();
                 if (nowOn) _showOverlay = true;
                 Plugin.Log.LogInfo("[PoE2PerfFix] Per-type CPU profiler " + (nowOn ? "ENABLED" : "DISABLED"));
             }
@@ -124,28 +129,63 @@ namespace PoE2PerfFix
                 if (_showOverlay)
                 {
                     MetricsSnapshot snap = CaptureMetrics(_hudWindow);
-                    _gcDeltaWindow = snap.Gc.CollectionCount - _lastGcCount;
-                    if (_gcDeltaWindow == 0 && _lastGcUsedBytes > 0 && snap.Gc.UsedBytes >= _lastGcUsedBytes && _hudWindow.Seconds > 0.05f)
-                    {
-                        double instantMbPerSec = (snap.Gc.UsedBytes - _lastGcUsedBytes) / (1048576.0 * _hudWindow.Seconds);
-                        _allocRateMbPerSec = _allocRateMbPerSec <= 0.0
-                            ? instantMbPerSec
-                            : (_allocRateMbPerSec * 0.6 + instantMbPerSec * 0.4);
-                    }
-                    _lastGcCount = snap.Gc.CollectionCount;
-                    _lastGcUsedBytes = snap.Gc.UsedBytes;
+                    UpdateAllocRate(snap.Gc, _hudWindow.Seconds);
                     _hasCpuProfile = OnyxProfiler.TakeWindowSummary(out _cpuUpdMs, out _cpuLateMs, out _cpuTopLine1, out _cpuTopLine2);
                     RebuildHudText(snap);
                 }
                 else if (OnyxProfiler.Enabled)
                 {
+                    UpdateAllocRate(MonoGcNative.Capture(), _hudWindow.Seconds);
                     OnyxProfiler.ResetWindow();
                 }
                 _hudWindow = new FrameWindow();
             }
 
+            if (OnyxProfiler.Enabled && _profLogWindow.Seconds >= Mathf.Max(5f, Plugin.ProfilerLogIntervalSeconds.Value))
+                FlushProfilerLog("TICK");
+
             if (Plugin.EnableCsvLogging.Value && _csvWindow.Seconds >= Mathf.Max(2f, Plugin.CsvIntervalSeconds.Value))
                 LogCsvSnapshot("TICK");
+        }
+
+        private void UpdateAllocRate(MonoGcNative.GcSnapshot gc, float elapsedSec)
+        {
+            _gcDeltaWindow = gc.CollectionCount - _lastGcCount;
+            if (_gcDeltaWindow == 0 && _lastGcUsedBytes > 0 && gc.UsedBytes >= _lastGcUsedBytes && elapsedSec > 0.05f)
+            {
+                double instantMbPerSec = (gc.UsedBytes - _lastGcUsedBytes) / (1048576.0 * elapsedSec);
+                _allocRateMbPerSec = _allocRateMbPerSec <= 0.0
+                    ? instantMbPerSec
+                    : (_allocRateMbPerSec * 0.6 + instantMbPerSec * 0.4);
+            }
+            _lastGcCount = gc.CollectionCount;
+            _lastGcUsedBytes = gc.UsedBytes;
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (OnyxProfiler.Enabled && _profLogWindow.Seconds >= 1f)
+                FlushProfilerLog("QUIT");
+        }
+
+        private void FlushProfilerLog(string tag)
+        {
+            FrameWindow w = _profLogWindow;
+            _profLogWindow = new FrameWindow();
+            string profSummary;
+            if (!OnyxProfiler.TakeLogSummary(out profSummary)) return;
+
+            float fps = w.Seconds > 0f ? w.Frames / w.Seconds : 0f;
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            Plugin.Log.LogInfo(string.Format(inv,
+                "[PoE2PerfFix][CPU:{0}] map={1} combat={2} FPS={3:0.0} spk={4:0.0}ms alloc={5:0.00}MB/s | {6}",
+                tag,
+                GameReflector.GetCurrentMapName(),
+                GameReflector.GetInCombat() ? 1 : 0,
+                fps,
+                w.MaxSpikeMs,
+                _allocRateMbPerSec,
+                profSummary));
         }
 
         private static void CountWeakRefList(List<WeakReference> list, out int total, out int dead)

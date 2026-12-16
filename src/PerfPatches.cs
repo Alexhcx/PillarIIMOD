@@ -167,8 +167,25 @@ namespace PoE2PerfFix
             return removed;
         }
 
-        public static int ClearResourcePrefabCaches()
+        public static int GetPrefabCacheTotalCount()
         {
+            int total = 0;
+            int c;
+            c = GameReflector.GetCollectionCount(GameReflector.FieldEffectsPrefabCache);
+            if (c > 0) total += c;
+            c = GameReflector.GetCollectionCount(GameReflector.FieldProjectilePrefabCache);
+            if (c > 0) total += c;
+            c = GameReflector.GetCollectionCount(GameReflector.FieldTrapPrefabCache);
+            if (c > 0) total += c;
+            return total;
+        }
+
+        public static int ClearResourcePrefabCaches(bool forceClear = true)
+        {
+            int maxEntries = Plugin.PrefabCacheMaxEntries != null ? Plugin.PrefabCacheMaxEntries.Value : 0;
+            if (!forceClear && maxEntries > 0 && GetPrefabCacheTotalCount() <= maxEntries)
+                return 0;
+
             int cleared = 0;
             cleared += ClearStaticDictionary(GameReflector.FieldEffectsPrefabCache);
             cleared += ClearStaticDictionary(GameReflector.FieldProjectilePrefabCache);
@@ -308,7 +325,7 @@ namespace PoE2PerfFix
             {
                 if (TelemetryMonitor.Instance != null)
                     TelemetryMonitor.Instance.LogCsvSnapshot("MANUAL_BEGIN");
-                int pf = Plugin.ClearPrefabCachesOnSceneLoad.Value ? ClearResourcePrefabCaches() : 0;
+                int pf = Plugin.ClearPrefabCachesOnSceneLoad.Value ? ClearResourcePrefabCaches(true) : 0;
                 int gl = Plugin.TrimGlossaryCache.Value ? TrimGlossaryCache(true) : 0;
                 int ev = 0;
                 if (Plugin.CleanAllStaticOnyxEvents.Value)
@@ -392,7 +409,7 @@ namespace PoE2PerfFix
                 GameReflector.SetSceneStreamingDisabled();
 
             if (Plugin.ClearPrefabCachesOnSceneLoad.Value)
-                ClearResourcePrefabCaches();
+                ClearResourcePrefabCaches(false);
         }
 
         private static void GameState_FinalizeLevelLoad_Postfix()

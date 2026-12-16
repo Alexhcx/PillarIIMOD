@@ -13,13 +13,14 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.6.0";
+        public const string PluginVersion = "1.7.0";
 
         internal static ManualLogSource Log;
 
         // Telemetry Config
         internal static ConfigEntry<bool> EnableOverlay;
         internal static ConfigEntry<bool> EnableCpuProfiler;
+        internal static ConfigEntry<float> ProfilerLogIntervalSeconds;
         internal static ConfigEntry<bool> EnableCsvLogging;
         internal static ConfigEntry<float> CsvIntervalSeconds;
         internal static ConfigEntry<int> CsvMaxSizeMB;
@@ -37,6 +38,7 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> FixConditionalToggleLeak;
         internal static ConfigEntry<bool> DisableVisitedScenesInMemory;
         internal static ConfigEntry<bool> ClearPrefabCachesOnSceneLoad;
+        internal static ConfigEntry<int> PrefabCacheMaxEntries;
         internal static ConfigEntry<bool> ForceGcOnSceneTransition;
         internal static ConfigEntry<bool> FixUIEventLeaks;
         internal static ConfigEntry<bool> CleanAllStaticOnyxEvents;
@@ -49,6 +51,7 @@ namespace PoE2PerfFix
         internal static ConfigEntry<bool> OptimizePartyPortraitBar;
         internal static ConfigEntry<bool> OptimizeUIPanelSort;
         internal static ConfigEntry<bool> OptimizeCombatLogBatching;
+        internal static ConfigEntry<bool> FixTownieClearBug;
         internal static ConfigEntry<bool> FixInventoryFlicker;
         internal static ConfigEntry<bool> FixShipDuelBearing;
         internal static ConfigEntry<bool> FixInactivePartyXp;
@@ -64,6 +67,8 @@ namespace PoE2PerfFix
                 "Show live on-screen performance & leak telemetry HUD on startup (toggle anytime with ToggleOverlayKey).");
             EnableCpuProfiler = Config.Bind("Telemetry", "EnableCpuProfiler", false,
                 "Enable per-type OnyxBehavior CPU timing in the F9 HUD on startup (zero overhead when off; toggle anytime with ToggleProfilerKey).");
+            ProfilerLogIntervalSeconds = Config.Bind("Telemetry", "ProfilerLogIntervalSeconds", 15.0f,
+                "Interval in seconds between [PoE2PerfFix][CPU] Top-8 breakdown snapshots written to BepInEx\\LogOutput.log while the F7 profiler is enabled (also flushes on stop/quit).");
             EnableCsvLogging = Config.Bind("Telemetry", "EnableCsvLogging", true,
                 "Write periodic + scene-transition snapshots to BepInEx\\PoE2PerfFix_telemetry_v2.csv.");
             CsvIntervalSeconds = Config.Bind("Telemetry", "CsvIntervalSeconds", 10.0f,
@@ -97,7 +102,12 @@ namespace PoE2PerfFix
             DisableVisitedScenesInMemory = Config.Bind("Patches", "DisableVisitedScenesInMemory", true,
                 "Sets SceneLoadManager.s_sceneStreamingMode = Disabled so visited maps in a zone are unloaded instead of staying in RAM (slightly longer intra-zone load times, much lower RAM/GC bloat).");
             ClearPrefabCachesOnSceneLoad = Config.Bind("Patches", "ClearPrefabCachesOnSceneLoad", true,
-                "Clears ResourceManager's unbounded strong prefab caches (VFX, projectiles, traps) on scene transitions so Resources.UnloadUnusedAssets can reclaim them.");
+                "Trims ResourceManager's strong prefab caches (VFX, projectiles, traps) on scene transitions when they exceed PrefabCacheMaxEntries (and always on F10).");
+            PrefabCacheMaxEntries = Config.Bind("Patches", "PrefabCacheMaxEntries", 300,
+                new ConfigDescription(
+                    "Maximum combined VFX + Projectile + Trap prefabs kept warm across scene transitions before clearing. " +
+                    "Prevents 30-77ms first-spell reload hitches on new maps while capping RAM. Set to 0 to clear on every scene transition.",
+                    new AcceptableValueRange<int>(0, 5000)));
             ForceGcOnSceneTransition = Config.Bind("Patches", "ForceGcOnSceneTransition", true,
                 "Runs GC.Collect() after level load finalization to reclaim dead scene objects instead of only doing so at Main Menu.");
             FixUIEventLeaks = Config.Bind("Patches", "FixUIEventLeaks", true,
@@ -122,6 +132,8 @@ namespace PoE2PerfFix
                 "Caches the Comparison<UIWidget> delegate in UIPanel.OnyxLateUpdate to avoid per-sort delegate allocations. Restart to apply.");
             OptimizeCombatLogBatching = Config.Bind("Patches", "OptimizeCombatLogBatching", true,
                 "Fast-paths Console.ProcessBatched to skip LINQ GroupBy allocations when no batchable combat messages are queued.");
+            FixTownieClearBug = Config.Bind("Patches", "FixTownieClearBug", true,
+                "Fixes the vanilla bug in TownieScheduleManager.ClearTownies(int count) where the cleared counter is never incremented, preventing partial schedule reductions from wiping all townies at once.");
             FixInventoryFlicker = Config.Bind("Patches", "FixInventoryFlicker", true,
                 "Use single-sample inventory preview buffers and keep preview meshes updating. Restart to apply.");
             FixShipDuelBearing = Config.Bind("Patches", "FixShipDuelBearing", true,
