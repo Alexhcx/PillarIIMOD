@@ -1,4 +1,9 @@
 @echo off
+REM PoE2PerfFix  Copyright (C) 2026  Alexhcx
+REM     This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+REM     This is free software, and you are welcome to redistribute it
+REM     under certain conditions.
+
 setlocal
 set "ROOT=%~dp0"
 set "GAMEDIR=D:\SteamLibrary\steamapps\common\Pillars of Eternity II"

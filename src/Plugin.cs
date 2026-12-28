@@ -1,3 +1,22 @@
+/*
+    Copyright (C) 2026 alexhcx
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+    Contact: ale.df.hc@gmail.com
+*/
+
 using System;
 using System.IO;
 using BepInEx;
@@ -13,7 +32,7 @@ namespace PoE2PerfFix
     {
         public const string PluginGuid = "com.poe2.perffix";
         public const string PluginName = "PoE2 Session Performance Fix & Telemetry";
-        public const string PluginVersion = "1.7.0";
+        public const string PluginVersion = "1.7.1";
 
         internal static ManualLogSource Log;
 
@@ -127,7 +146,7 @@ namespace PoE2PerfFix
             OptimizeStatusEffectUI = Config.Bind("Patches", "OptimizeStatusEffectUI", true,
                 "Skips per-frame LINQ/string/TMPro rebuilds in UIStatusEffectBundleLine.RefreshDynamic when bundle, displayed duration (0.1s), suspended state, and advanced mode are unchanged.");
             OptimizePartyPortraitBar = Config.Bind("Patches", "OptimizePartyPortraitBar", true,
-                "Skips redundant per-frame SetActive/SetPartyMember/CompressPortraits calls in UIPartyPortraitBar.RefreshPortraits when the active party slots are unchanged.");
+                "Skips redundant per-frame SetActive/SetPartyMember/CompressPortraits calls in UIPartyPortraitBar.RefreshPortraits when the active party slots are unchanged. Automatically skipped when Unity Console: Reforged is detected. Restart to apply.");
             OptimizeUIPanelSort = Config.Bind("Patches", "OptimizeUIPanelSort", true,
                 "Caches the Comparison<UIWidget> delegate in UIPanel.OnyxLateUpdate to avoid per-sort delegate allocations. Restart to apply.");
             OptimizeCombatLogBatching = Config.Bind("Patches", "OptimizeCombatLogBatching", true,

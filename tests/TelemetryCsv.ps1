@@ -1,3 +1,8 @@
+# PoE2PerfFix  Copyright (C) 2026  Alexhcx
+#     This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+#     This is free software, and you are welcome to redistribute it
+#     under certain conditions.
+
 # Exercise the compiled writer without starting Unity or touching a player's logs.
 $ErrorActionPreference = "Stop"
 $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot "..\dist\PoE2PerfFix.dll"))

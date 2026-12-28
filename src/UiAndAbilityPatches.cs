@@ -1,8 +1,30 @@
+/*
+    Copyright (C) 2026 alexhcx
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+    Contact: ale.df.hc@gmail.com
+*/
+
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using BepInEx;
+using BepInEx.Bootstrap;
 using Game;
 using Game.UI;
 using HarmonyLib;
@@ -42,6 +64,7 @@ namespace PoE2PerfFix
         private static Func<UIPartyPortraitBar, UIPartyPortrait> _getBarPrevDragLeader;
         private static Func<UIPartyPortrait, PartyMember> _getPortraitMember;
         private static bool _portraitBarReady;
+        public static bool PortraitBarPatchActive { get; private set; }
 
         // --- 3. UIPanel cached delegate ---
         public static readonly Comparison<UIWidget> CachedWidgetComparison = UIWidget.CompareFunc;
@@ -162,8 +185,123 @@ namespace PoE2PerfFix
         // =====================================================================
         // 2. Game.UI.UIPartyPortraitBar.RefreshPortraits — Dirty-check
         // =====================================================================
+        internal static bool HasUnityConsoleReforgedOnDisk(string gameRoot)
+        {
+            if (string.IsNullOrEmpty(gameRoot)) return false;
+            try
+            {
+                string modsDir = Path.Combine(gameRoot, "Mods");
+                if (!Directory.Exists(modsDir)) return false;
+
+                string defaultDll = Path.Combine(Path.Combine(modsDir, "UnityConsoleReforged"), "UnityConsole.Reforged.UMM.dll");
+                if (File.Exists(defaultDll)) return true;
+
+                string[] subdirs = Directory.GetDirectories(modsDir);
+                for (int i = 0; i < subdirs.Length; i++)
+                {
+                    if (File.Exists(Path.Combine(subdirs[i], "UnityConsole.Reforged.UMM.dll")))
+                        return true;
+                }
+            }
+            catch
+            {
+                // Ignore filesystem permission/path issues during detection.
+            }
+            return false;
+        }
+
+        internal static bool DetectUnityConsoleReforged(out string reason)
+        {
+            reason = null;
+
+            try
+            {
+                Dictionary<string, PluginInfo> plugins = Chainloader.PluginInfos;
+                if (plugins != null)
+                {
+                    foreach (string key in plugins.Keys)
+                    {
+                        if (key != null && key.StartsWith("unityconsole.reforged", StringComparison.OrdinalIgnoreCase))
+                        {
+                            reason = "BepInEx plugin '" + key + "'";
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Chainloader may be uninitialized in standalone test harnesses.
+            }
+
+            try
+            {
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length; i++)
+                {
+                    Assembly asm = loaded[i];
+                    if (asm == null) continue;
+                    string asmName = asm.GetName().Name;
+                    if (!string.IsNullOrEmpty(asmName)
+                        && asmName.StartsWith("UnityConsole.Reforged", StringComparison.OrdinalIgnoreCase))
+                    {
+                        reason = "loaded assembly '" + asmName + "'";
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore assembly inspection errors.
+            }
+
+            try
+            {
+                if (HasUnityConsoleReforgedOnDisk(Paths.GameRootPath))
+                {
+                    reason = "UMM mod 'UnityConsole.Reforged.UMM.dll'";
+                    return true;
+                }
+            }
+            catch
+            {
+                // Paths.GameRootPath may be uninitialized in standalone test harnesses.
+            }
+
+            return false;
+        }
+
+        internal static bool ShouldPatchPartyPortraitBar(out string skipReason)
+        {
+            if (Plugin.OptimizePartyPortraitBar == null || !Plugin.OptimizePartyPortraitBar.Value)
+            {
+                skipReason = "disabled by config";
+                return false;
+            }
+
+            string detectedReason;
+            if (DetectUnityConsoleReforged(out detectedReason))
+            {
+                skipReason = "Unity Console: Reforged detected (" + detectedReason + ") — preserving expanded party compatibility";
+                return false;
+            }
+
+            skipReason = null;
+            return true;
+        }
+
         private static void InitPartyPortraitBar(Harmony harmony)
         {
+            PortraitBarPatchActive = false;
+
+            string skipReason;
+            if (!ShouldPatchPartyPortraitBar(out skipReason))
+            {
+                if (Plugin.Log != null)
+                    Plugin.Log.LogInfo("[PoE2PerfFix] Skipping UIPartyPortraitBar::RefreshPortraits patch (" + skipReason + ").");
+                return;
+            }
+
             try
             {
                 _getBarPortraits = GameReflector.CreateFieldGetter<UIPartyPortraitBar, UIPartyPortrait[]>("m_Portraits");
@@ -186,6 +324,7 @@ namespace PoE2PerfFix
                 new HarmonyMethod(typeof(UiAndAbilityPatches), "UIPartyPortraitBar_RefreshPortraits_Prefix"),
                 null
             );
+            PortraitBarPatchActive = true;
         }
 
         private static bool UIPartyPortraitBar_RefreshPortraits_Prefix(UIPartyPortraitBar __instance)

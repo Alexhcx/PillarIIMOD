@@ -1,3 +1,8 @@
+# PoE2PerfFix  Copyright (C) 2026  Alexhcx
+#     This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+#     This is free software, and you are welcome to redistribute it
+#     under certain conditions.
+
 param(
     [string]$GameDir = "D:\SteamLibrary\steamapps\common\Pillars of Eternity II"
 )
@@ -22,8 +27,12 @@ $harnessExe = Join-Path $tmpDir "PackBHarness.exe"
 @'
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using BepInEx;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
 using Game;
 using Game.UI;
 using HarmonyLib;
@@ -156,7 +165,7 @@ static class PackBHarness
         System.Console.WriteLine("LogSummary: " + logStr);
 
         // 7. Verify v1.7.0 TownieScheduleManager.ClearTownies fix targets & prefab cache cap helpers
-        Assert(new Version(ver) >= new Version(1, 7, 0), "Expected PluginVersion >= 1.7.0, got " + ver);
+        Assert(new Version(ver) >= new Version(1, 7, 1), "Expected PluginVersion >= 1.7.1, got " + ver);
         Assert(createGetter.MakeGenericMethod(typeof(TownieScheduleManager), typeof(List<AIController>))
             .Invoke(null, new object[] { "m_activeTownies" }) != null, "TownieScheduleManager.m_activeTownies getter failed");
         Assert(typeof(TownieScheduleManager).GetMethod("ClearTownies", anyInst) != null, "TownieScheduleManager.ClearTownies missing");
@@ -165,15 +174,135 @@ static class PackBHarness
         Assert(tPerf.GetMethod("GetPrefabCacheTotalCount", BindingFlags.Public | BindingFlags.Static) != null, "GetPrefabCacheTotalCount missing");
         Assert(tPerf.GetMethod("ClearResourcePrefabCaches", BindingFlags.Public | BindingFlags.Static) != null, "ClearResourcePrefabCaches missing");
 
+        // 8. Verify v1.7.1 Unity Console: Reforged compatibility (RefreshPortraits stays unpatched)
+        MethodInfo hasOnDisk = tUi.GetMethod("HasUnityConsoleReforgedOnDisk", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        MethodInfo detectReforged = tUi.GetMethod("DetectUnityConsoleReforged", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        MethodInfo shouldPatchBar = tUi.GetMethod("ShouldPatchPartyPortraitBar", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        MethodInfo initPortraitBar = tUi.GetMethod("InitPartyPortraitBar", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        PropertyInfo propPortraitActive = tUi.GetProperty("PortraitBarPatchActive", BindingFlags.Public | BindingFlags.Static);
+        Assert(hasOnDisk != null && detectReforged != null && shouldPatchBar != null && initPortraitBar != null && propPortraitActive != null,
+            "Unity Console Reforged compatibility helpers missing");
+
+        string fakeRoot = Path.Combine(Path.GetTempPath(), "poe2_reforged_detect_" + Guid.NewGuid().ToString("N"));
+        MethodInfo refreshPortraits = typeof(UIPartyPortraitBar).GetMethod("RefreshPortraits", anyInst);
+        FieldInfo cfgField = tPlugin.GetField("OptimizePartyPortraitBar", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        try
+        {
+            Directory.CreateDirectory(fakeRoot);
+            Directory.CreateDirectory(Path.Combine(fakeRoot, "BepInEx"));
+            Directory.CreateDirectory(Path.Combine(Path.Combine(fakeRoot, "BepInEx"), "config"));
+            typeof(Paths).GetMethod("SetExecutablePath", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+                .Invoke(null, new object[] {
+                    Path.Combine(fakeRoot, "PillarsOfEternityII.exe"),
+                    Path.Combine(fakeRoot, "BepInEx"),
+                    managedDir,
+                    null
+                });
+            Assert(!string.IsNullOrEmpty(Paths.BepInExConfigPath), "Paths.BepInExConfigPath should be set");
+            tPlugin.GetField("Log", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)
+                .SetValue(null, BepInEx.Logging.Logger.CreateLogSource("PackBTest"));
+
+            Assert(!(bool)hasOnDisk.Invoke(null, new object[] { fakeRoot }), "Empty game root must not detect Reforged");
+
+            VerifyReforgedCompatibility(fakeRoot, refreshPortraits, cfgField, hasOnDisk, detectReforged, shouldPatchBar, initPortraitBar, propPortraitActive);
+        }
+        finally
+        {
+            if (Directory.Exists(fakeRoot)) Directory.Delete(fakeRoot, true);
+        }
+
         System.Console.WriteLine("UIPanel.OnyxLateUpdate transpiler verified: 1 alloc -> 0 allocs (ldsfld CachedWidgetComparison).");
-        System.Console.WriteLine("PASS: All Pack B & v1.7.0 checks passed against real Assembly-CSharp.dll and compiled PoE2PerfFix.dll.");
+        System.Console.WriteLine("PASS: All Pack B, v1.7.0, and v1.7.1 Reforged compatibility checks passed against real Assembly-CSharp.dll and compiled PoE2PerfFix.dll.");
         return 0;
+    }
+
+    static void VerifyReforgedCompatibility(
+        string fakeRoot,
+        MethodInfo refreshPortraits,
+        FieldInfo cfgField,
+        MethodInfo hasOnDisk,
+        MethodInfo detectReforged,
+        MethodInfo shouldPatchBar,
+        MethodInfo initPortraitBar,
+        PropertyInfo propPortraitActive)
+    {
+        ConfigFile cfg = new ConfigFile(Path.Combine(fakeRoot, "test.cfg"), false);
+        ConfigEntry<bool> entry = cfg.Bind("Patches", "OptimizePartyPortraitBar", false, "");
+        cfgField.SetValue(null, entry);
+
+        // 8a. Config disabled -> RefreshPortraits must stay unpatched
+        object[] offReason = new object[] { null };
+        Assert(!(bool)shouldPatchBar.Invoke(null, offReason), "ShouldPatchPartyPortraitBar should be false when config disabled");
+        Harmony hOff = new Harmony("test.poe2perffix.portrait.off");
+        initPortraitBar.Invoke(null, new object[] { hOff });
+        Patches pOff = Harmony.GetPatchInfo(refreshPortraits);
+        Assert(pOff == null || pOff.Owners.Count == 0, "RefreshPortraits must stay unpatched when OptimizePartyPortraitBar=false");
+        Assert(!(bool)propPortraitActive.GetValue(null, null), "PortraitBarPatchActive should be false when disabled");
+
+        // 8b. BepInEx Reforged present in Chainloader.PluginInfos -> RefreshPortraits must stay unpatched
+        entry.Value = true;
+        Dictionary<string, PluginInfo> pluginInfos = Chainloader.PluginInfos;
+        Assert(pluginInfos != null, "Chainloader.PluginInfos should be initialized");
+        pluginInfos["unityconsole.reforged"] = null;
+        try
+        {
+            object[] detectArgs = new object[] { null };
+            bool detected = (bool)detectReforged.Invoke(null, detectArgs);
+            Assert(detected && detectArgs[0] != null && ((string)detectArgs[0]).Contains("unityconsole.reforged"),
+                "DetectUnityConsoleReforged should detect unityconsole.reforged in Chainloader.PluginInfos");
+
+            object[] refReason = new object[] { null };
+            Assert(!(bool)shouldPatchBar.Invoke(null, refReason), "ShouldPatchPartyPortraitBar should be false when BepInEx Reforged is present");
+            Harmony hRef = new Harmony("test.poe2perffix.portrait.reforged");
+            initPortraitBar.Invoke(null, new object[] { hRef });
+            Patches pRef = Harmony.GetPatchInfo(refreshPortraits);
+            Assert(pRef == null || pRef.Owners.Count == 0, "RefreshPortraits must stay unpatched when Unity Console: Reforged BepInEx plugin is present");
+            Assert(!(bool)propPortraitActive.GetValue(null, null), "PortraitBarPatchActive should be false when BepInEx Reforged is detected");
+        }
+        finally
+        {
+            pluginInfos.Remove("unityconsole.reforged");
+        }
+
+        // 8c. UMM Reforged DLL on disk under Mods\ -> RefreshPortraits must stay unpatched
+        string defaultModDir = Path.Combine(Path.Combine(fakeRoot, "Mods"), "UnityConsoleReforged");
+        Directory.CreateDirectory(defaultModDir);
+        string defaultModDll = Path.Combine(defaultModDir, "UnityConsole.Reforged.UMM.dll");
+        File.WriteAllText(defaultModDll, "");
+        Assert((bool)hasOnDisk.Invoke(null, new object[] { fakeRoot }), "Default Mods\\UnityConsoleReforged\\UnityConsole.Reforged.UMM.dll should be detected");
+
+        object[] ummDetectArgs = new object[] { null };
+        Assert((bool)detectReforged.Invoke(null, ummDetectArgs), "DetectUnityConsoleReforged should detect UMM Reforged DLL via Paths.GameRootPath");
+        object[] ummReason = new object[] { null };
+        Assert(!(bool)shouldPatchBar.Invoke(null, ummReason), "ShouldPatchPartyPortraitBar should be false when UMM Reforged DLL is present");
+        Harmony hUmm = new Harmony("test.poe2perffix.portrait.umm");
+        initPortraitBar.Invoke(null, new object[] { hUmm });
+        Patches pUmm = Harmony.GetPatchInfo(refreshPortraits);
+        Assert(pUmm == null || pUmm.Owners.Count == 0, "RefreshPortraits must stay unpatched when UMM Reforged DLL is present");
+        Assert(!(bool)propPortraitActive.GetValue(null, null), "PortraitBarPatchActive should be false when UMM Reforged is detected");
+
+        // Also verify renamed subfolder under Mods\
+        File.Delete(defaultModDll);
+        Directory.Delete(defaultModDir);
+        string customModDir = Path.Combine(Path.Combine(fakeRoot, "Mods"), "CustomUCRFolder");
+        Directory.CreateDirectory(customModDir);
+        File.WriteAllText(Path.Combine(customModDir, "UnityConsole.Reforged.UMM.dll"), "");
+        Assert((bool)hasOnDisk.Invoke(null, new object[] { fakeRoot }), "Renamed Mods subfolder with UnityConsole.Reforged.UMM.dll should be detected");
+        Directory.Delete(Path.Combine(fakeRoot, "Mods"), true);
+
+        // 8d. Clean environment (no Reforged, config enabled) -> ShouldPatchPartyPortraitBar returns true
+        object[] cleanDetectArgs = new object[] { null };
+        Assert(!(bool)detectReforged.Invoke(null, cleanDetectArgs), "Clean environment should not detect Reforged");
+        object[] cleanReason = new object[] { null };
+        Assert((bool)shouldPatchBar.Invoke(null, cleanReason) && cleanReason[0] == null,
+            "ShouldPatchPartyPortraitBar should return true in a clean environment when enabled");
     }
 }
 '@ | Set-Content -Path $harnessCs -Encoding UTF8
 
 try {
     & $csc /nologo /target:exe /out:$harnessExe `
+        "/r:$bepCore\BepInEx.dll" `
         "/r:$bepCore\0Harmony.dll" `
         "/r:$managed\Assembly-CSharp.dll" `
         "/r:$managed\OEIFormats.dll" `
